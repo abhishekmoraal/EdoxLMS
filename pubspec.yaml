@@ -39,6 +39,8 @@ dependencies:
   supabase_flutter: ^2.18.3
   intl: ^0.20.3
   shared_preferences: ^2.5.6
+  iconsax: ^0.0.8
+  logger: ^2.8.0
 
 dev_dependencies:
   flutter_test:

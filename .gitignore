@@ -47,5 +47,3 @@ app.*.map.json
 # Widget Preview related
 .widget_preview/
 
-# Local build settings (keys) - copy env.example.json to env.json
-env.json
