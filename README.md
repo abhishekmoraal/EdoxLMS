@@ -1,17 +1,14 @@
-# edoxlms
+# EDOX Library (EDOXLMS)
 
-A new Flutter project.
+Library management SaaS for library owners and their staff (Library Admin app), plus an Administration app
+for the platform owner. One Flutter codebase for Android, iOS and Web, with Supabase as the backend.
 
-## Getting Started
+- Setup and go-live steps (WhatsApp OTP, Razorpay, Administration access, hosting): [docs/SETUP.md](docs/SETUP.md)
+- Code structure and conventions: [CLAUDE.md](CLAUDE.md)
+- Database and server code: [supabase/](supabase/)
 
-This project is a starting point for a Flutter application.
-
-A few resources to get you started if this is your first Flutter project:
-
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+```bash
+flutter pub get
+flutter run -d chrome
+flutter test
+```

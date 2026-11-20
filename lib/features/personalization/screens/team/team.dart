@@ -1,0 +1,187 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:iconsax/iconsax.dart';
+
+import '../../../../common/widgets/appbar/appbar.dart';
+import '../../../../common/widgets/buttons/async_button.dart';
+import '../../../../common/widgets/custom_shapes/containers/rounded_container.dart';
+import '../../../../common/widgets/loaders/async_view.dart';
+import '../../../../common/widgets/popups/dialogs.dart';
+import '../../../../utils/constants/colors.dart';
+import '../../../../utils/constants/enums.dart';
+import '../../../../utils/constants/sizes.dart';
+import '../../../../utils/helpers/helper_function.dart';
+import '../../../../utils/popups/loaders.dart';
+import '../../../../utils/validators/validation.dart';
+import '../../../library/controllers/library_controller.dart';
+import '../../../library/models/staff_member_model.dart';
+
+/// -- Settings > Team members: staff log in with their own mobile number and get only the chosen permissions.
+/// Permissions are enforced in Supabase (RLS and functions), not only in the app.
+class TeamScreen extends ConsumerWidget {
+  const TeamScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final staff = ref.watch(staffProvider);
+    final textTheme = Theme.of(context).textTheme;
+
+    return Scaffold(
+      appBar: const XAppBar(title: Text('Team members'), showBackArrow: true),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _edit(context, null),
+        icon: const Icon(Iconsax.user_add),
+        label: const Text('Add staff'),
+      ),
+      body: XAsyncView<List<StaffMemberModel>>(
+        value: staff,
+        onRetry: () => ref.invalidate(staffProvider),
+        builder: (list) {
+          if (list.isEmpty) {
+            return const XEmptyState(
+              icon: Iconsax.profile_2user,
+              title: 'No team members',
+              subTitle: 'Add staff by mobile number. They log in with WhatsApp OTP and see only what you allow.',
+            );
+          }
+          return ListView.separated(
+            padding: const EdgeInsets.fromLTRB(XSizes.defaultSpace, XSizes.defaultSpace, XSizes.defaultSpace, 96),
+            itemCount: list.length,
+            separatorBuilder: (_, _) => const SizedBox(height: XSizes.sm),
+            itemBuilder: (context, index) {
+              final s = list[index];
+              return InkWell(
+                onTap: () => _edit(context, s),
+                borderRadius: BorderRadius.circular(XSizes.cardRadiusLg),
+                child: XRoundedContainer(
+                  child: Row(
+                    children: [
+                      const CircleAvatar(child: Icon(Iconsax.user)),
+                      const SizedBox(width: XSizes.md),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(s.name, style: textTheme.titleLarge),
+                            Text(XHelperFunctions.formatPhone(s.mobile), style: textTheme.labelMedium),
+                            Text(
+                              s.permissions.isEmpty
+                                  ? 'Can only view'
+                                  : '${s.permissions.length} permission${s.permissions.length == 1 ? '' : 's'}',
+                              style: textTheme.labelMedium,
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () async {
+                          final ok = await XDialogs.confirm(
+                            context,
+                            title: 'Remove ${s.name}?',
+                            message: 'They will no longer be able to open this library.',
+                            confirmLabel: 'Remove',
+                          );
+                          if (ok) {
+                            await xRun(
+                              () => ref.read(libraryControllerProvider).deleteStaff(s.id),
+                              success: 'Team member removed',
+                            );
+                          }
+                        },
+                        icon: const Icon(Iconsax.trash, color: XColors.error),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _edit(BuildContext context, StaffMemberModel? staff) {
+    return XDialogs.sheet(
+      context,
+      title: staff == null ? 'Add team member' : 'Edit ${staff.name}',
+      child: _StaffForm(staff: staff),
+    );
+  }
+}
+
+class _StaffForm extends ConsumerStatefulWidget {
+  const _StaffForm({this.staff});
+
+  final StaffMemberModel? staff;
+
+  @override
+  ConsumerState<_StaffForm> createState() => _StaffFormState();
+}
+
+class _StaffFormState extends ConsumerState<_StaffForm> {
+  final _formKey = GlobalKey<FormState>();
+  late final _name = TextEditingController(text: widget.staff?.name);
+  late final _mobile = TextEditingController(text: widget.staff?.mobile);
+  late final Set<StaffPermission> _permissions = {...?widget.staff?.permissions};
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _mobile.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Form(
+      key: _formKey,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextFormField(
+            controller: _name,
+            textCapitalization: TextCapitalization.words,
+            validator: (v) => XValidator.validateEmptyText('Name', v),
+            decoration: const InputDecoration(prefixIcon: Icon(Iconsax.user), labelText: 'Name'),
+          ),
+          const SizedBox(height: XSizes.spaceBtwInputFields),
+          TextFormField(
+            controller: _mobile,
+            keyboardType: TextInputType.phone,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(10)],
+            validator: XValidator.validatePhoneNumber,
+            decoration: const InputDecoration(
+              prefixIcon: Icon(Iconsax.mobile),
+              prefixText: '+91 ',
+              labelText: 'Mobile number (used to log in)',
+            ),
+          ),
+          const SizedBox(height: XSizes.spaceBtwItems),
+          Text('Permissions', style: Theme.of(context).textTheme.titleMedium),
+          for (final permission in StaffPermission.values)
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              value: _permissions.contains(permission),
+              title: Text(permission.label),
+              onChanged: (value) =>
+                  setState(() => value == true ? _permissions.add(permission) : _permissions.remove(permission)),
+            ),
+          const SizedBox(height: XSizes.spaceBtwItems),
+          XAsyncButton(
+            label: 'Save',
+            onPressed: () async {
+              if (!_formKey.currentState!.validate()) return;
+              await ref
+                  .read(libraryControllerProvider)
+                  .saveStaff(id: widget.staff?.id, name: _name.text, mobile: _mobile.text, permissions: _permissions);
+              XLoaders.successSnackBar(title: 'Team member saved');
+              if (context.mounted) Navigator.pop(context);
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}

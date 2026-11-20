@@ -1,22 +1,24 @@
 import 'package:edoxlms/app.dart';
-import 'package:edoxlms/utils/local_storage/storage_utility.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:iconsax/iconsax.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
-Future<void> pumpApp(WidgetTester tester) async {
-  SharedPreferences.setMockInitialValues({});
-  final localStorage = await SharedPreferences.getInstance();
+import 'helpers/test_app.dart';
+
+Future<FakeAuthenticationRepository> pumpApp(WidgetTester tester) async {
+  final auth = FakeAuthenticationRepository();
   await tester.pumpWidget(
-    ProviderScope(overrides: [localStorageProvider.overrideWithValue(localStorage)], child: const App()),
+    ProviderScope(
+      overrides: await baseOverrides(auth: auth),
+      child: const App(),
+    ),
   );
   await tester.pumpAndSettle();
+  return auth;
 }
 
 void main() {
-  testWidgets('start screen shows Admin and Administration options', (tester) async {
+  testWidgets('start screen shows Admin and a small Administration link', (tester) async {
     await pumpApp(tester);
 
     expect(find.text('Welcome to EDOX Library'), findsOneWidget);
@@ -25,7 +27,7 @@ void main() {
   });
 
   testWidgets('admin login validates the mobile number', (tester) async {
-    await pumpApp(tester);
+    final auth = await pumpApp(tester);
 
     await tester.tap(find.text('You are Admin'));
     await tester.pumpAndSettle();
@@ -33,29 +35,43 @@ void main() {
 
     await tester.enterText(find.byType(TextFormField), '12345');
     await tester.tap(find.text('Send OTP on WhatsApp'));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(find.text('Enter a valid 10-digit mobile number.'), findsOneWidget);
+    expect(auth.sentTo, isEmpty);
   });
 
-  testWidgets('preview opens the five-tab app and switches theme', (tester) async {
-    await pumpApp(tester);
+  testWidgets('a valid number sends the OTP and opens the OTP screen', (tester) async {
+    final auth = await pumpApp(tester);
 
     await tester.tap(find.text('You are Admin'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Skip to app (developer preview)'));
+    await tester.enterText(find.byType(TextFormField), '9876543210');
+    await tester.tap(find.text('Send OTP on WhatsApp'));
     await tester.pumpAndSettle();
 
-    for (final tab in ['Home', 'Manage', 'Insights', 'Expenses', 'Settings']) {
-      expect(find.text(tab), findsWidgets);
-    }
+    expect(auth.sentTo, ['9876543210']);
+    expect(find.text('Enter the OTP'), findsOneWidget);
+    expect(find.textContaining('+91 98765 43210'), findsOneWidget);
 
-    await tester.tap(find.byIcon(Iconsax.setting_2));
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Dark'), 200);
-    await tester.tap(find.text('Dark'));
-    await tester.pumpAndSettle();
+    // Let the resend countdown finish so no timer is left running.
+    await tester.pump(const Duration(seconds: 31));
+    expect(find.text('Resend OTP'), findsOneWidget);
+  });
 
-    final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
-    expect(app.themeMode, ThemeMode.dark);
+  testWidgets('Administration link opens the Administration login', (tester) async {
+    await pumpApp(tester);
+
+    await tester.tap(find.text('Administration? Click here'));
+    await tester.pumpAndSettle();
+    expect(find.text('Administration login'), findsOneWidget);
+    expect(find.text('Only approved Administration numbers can sign in.'), findsOneWidget);
+  });
+
+  testWidgets('signed-out users are sent to the start screen from any page', (tester) async {
+    await pumpApp(tester);
+    final router = tester.widget<MaterialApp>(find.byType(MaterialApp)).routerConfig! as dynamic;
+    router.go('/home');
+    await tester.pumpAndSettle();
+    expect(find.text('Welcome to EDOX Library'), findsOneWidget);
   });
 }

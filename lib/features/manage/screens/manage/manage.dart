@@ -8,24 +8,30 @@ import '../../../../utils/constants/colors.dart';
 import '../../../../utils/constants/sizes.dart';
 import 'widgets/manage_menu_tile.dart';
 
-/// -- One section under the Manage tab. Also used by the router to build its routes.
+/// -- One section under the Manage tab.
 class XManageSection {
-  const XManageSection(this.title, this.subTitle, this.path, this.icon, this.color);
+  const XManageSection(this.title, this.subTitle, this.route, this.icon, this.color);
 
-  final String title, subTitle, path;
+  final String title, subTitle, route;
   final IconData icon;
   final Color color;
 }
 
 const manageSections = [
-  XManageSection('Members', 'Add, renew and search members', 'members', Iconsax.people, XColors.members),
-  XManageSection('Seats', 'Seat grid, availability and maintenance', 'seats', Iconsax.element_3, XColors.seats),
-  XManageSection('Lockers', 'Create lockers and see who has them', 'lockers', Iconsax.lock_1, XColors.lockers),
-  XManageSection('Reminders', 'WhatsApp reminders before plans expire', 'reminders', Iconsax.alarm, XColors.pending),
+  XManageSection('Members', 'Add, renew and search members', XRoutes.members, Iconsax.people, XColors.members),
+  XManageSection('Seats', 'Seat grid, availability and maintenance', XRoutes.seats, Iconsax.element_3, XColors.seats),
+  XManageSection('Lockers', 'Create lockers and see who has them', XRoutes.lockers, Iconsax.lock_1, XColors.lockers),
+  XManageSection(
+    'Reminders',
+    'WhatsApp reminders before plans expire',
+    XRoutes.reminders,
+    Iconsax.alarm,
+    XColors.pending,
+  ),
   XManageSection(
     'Announcements',
     'Send a message to all members',
-    'announcements',
+    XRoutes.announcements,
     Iconsax.volume_high,
     XColors.primary,
   ),
@@ -44,7 +50,7 @@ class ManageScreen extends StatelessWidget {
         separatorBuilder: (_, _) => const SizedBox(height: XSizes.spaceBtwItems),
         itemBuilder: (context, index) {
           final section = manageSections[index];
-          return XManageMenuTile(section: section, onTap: () => context.go('${XRoutes.manage}/${section.path}'));
+          return XManageMenuTile(section: section, onTap: () => context.push(section.route));
         },
       ),
     );

@@ -6,7 +6,6 @@ class XTexts {
   static const String xSave = 'Save';
   static const String xCancel = 'Cancel';
   static const String xDelete = 'Delete';
-  static const String xComingSoon = 'This screen is coming in a later build step.';
 
   // -- Start
   static const String startTitle = 'Welcome to $appName';
@@ -22,7 +21,5 @@ class XTexts {
   static const String administrationLoginSubTitle = 'Only approved Administration numbers can sign in.';
   static const String xMobileNumber = 'Mobile number';
   static const String xSendOtp = 'Send OTP on WhatsApp';
-  static const String otpComingSoon = 'WhatsApp OTP will be connected in the login build step.';
-  static const String skipToApp = 'Skip to app (developer preview)';
   static const String xSignOut = 'Sign out';
 }

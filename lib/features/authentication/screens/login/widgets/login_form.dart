@@ -1,28 +1,29 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:iconsax/iconsax.dart';
 
+import '../../../../../common/widgets/buttons/async_button.dart';
 import '../../../../../routes/routes.dart';
 import '../../../../../utils/constants/enums.dart';
 import '../../../../../utils/constants/sizes.dart';
 import '../../../../../utils/constants/text_strings.dart';
-import '../../../../../utils/popups/loaders.dart';
 import '../../../../../utils/validators/validation.dart';
+import '../../../controllers/auth_controller.dart';
+import '../../otp/otp.dart';
 
-/// -- Mobile number form. WhatsApp OTP is wired up in the login build step; until then the
-/// number is only validated and debug builds offer a preview shortcut into the app.
-class LoginForm extends StatefulWidget {
+/// -- Mobile number form. The OTP is sent on WhatsApp, then the OTP screen opens.
+class LoginForm extends ConsumerStatefulWidget {
   const LoginForm({super.key, required this.role});
 
   final LoginRole role;
 
   @override
-  State<LoginForm> createState() => _LoginFormState();
+  ConsumerState<LoginForm> createState() => _LoginFormState();
 }
 
-class _LoginFormState extends State<LoginForm> {
+class _LoginFormState extends ConsumerState<LoginForm> {
   /// Variables
   final _loginFormKey = GlobalKey<FormState>();
   final _mobile = TextEditingController();
@@ -34,14 +35,16 @@ class _LoginFormState extends State<LoginForm> {
   }
 
   /// -- Send OTP
-  void _sendOtp() {
+  Future<void> _sendOtp() async {
     if (!_loginFormKey.currentState!.validate()) return;
-    XLoaders.infoSnackBar(title: XTexts.xSendOtp, message: XTexts.otpComingSoon);
-  }
-
-  /// -- Developer preview (debug builds only)
-  void _skipToApp() {
-    context.go(widget.role == LoginRole.administration ? XRoutes.administration : XRoutes.home);
+    final mobile = _mobile.text.trim();
+    await ref.read(authControllerProvider).sendOtp(mobile);
+    if (mounted) {
+      context.push(
+        XRoutes.otp,
+        extra: OtpArgs(mobile: mobile, role: widget.role),
+      );
+    }
   }
 
   @override
@@ -59,7 +62,7 @@ class _LoginFormState extends State<LoginForm> {
               keyboardType: TextInputType.phone,
               autofillHints: const [AutofillHints.telephoneNumberNational],
               inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(10)],
-              onFieldSubmitted: (_) => _sendOtp(),
+              onFieldSubmitted: (_) => xRun(_sendOtp, errorTitle: 'Could not send the OTP'),
               decoration: const InputDecoration(
                 prefixIcon: Icon(Iconsax.mobile),
                 prefixText: '+91 ',
@@ -69,16 +72,7 @@ class _LoginFormState extends State<LoginForm> {
             const SizedBox(height: XSizes.spaceBtwSections),
 
             /// Send OTP Button
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(onPressed: _sendOtp, child: const Text(XTexts.xSendOtp)),
-            ),
-
-            /// Developer Preview
-            if (kDebugMode) ...[
-              const SizedBox(height: XSizes.spaceBtwItems),
-              TextButton(onPressed: _skipToApp, child: const Text(XTexts.skipToApp)),
-            ],
+            XAsyncButton(label: XTexts.xSendOtp, errorTitle: 'Could not send the OTP', onPressed: _sendOtp),
           ],
         ),
       ),

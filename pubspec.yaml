@@ -41,6 +41,8 @@ dependencies:
   shared_preferences: ^2.5.6
   iconsax: ^0.0.8
   logger: ^2.8.0
+  url_launcher: ^6.3.3
+  share_plus: ^13.3.1
 
 dev_dependencies:
   flutter_test:

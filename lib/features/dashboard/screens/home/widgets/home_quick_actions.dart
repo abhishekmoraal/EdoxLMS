@@ -1,24 +1,57 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:iconsax/iconsax.dart';
 
 import '../../../../../common/widgets/custom_shapes/containers/rounded_container.dart';
+import '../../../../../routes/routes.dart';
 import '../../../../../utils/constants/colors.dart';
+import '../../../../../utils/constants/enums.dart';
 import '../../../../../utils/constants/sizes.dart';
-import '../../../../../utils/popups/loaders.dart';
+import '../../../../library/controllers/library_controller.dart';
+import '../../../../members/models/member_model.dart';
+import '../../../../members/screens/member_details/widgets/member_sheets.dart';
 
-class XHomeQuickActions extends StatelessWidget {
+/// -- Assign Seat, Collect Fee, Renew Plan, Add Member (each shown only with the right permission).
+class XHomeQuickActions extends ConsumerWidget {
   const XHomeQuickActions({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    void comingSoon(String title) => XLoaders.infoSnackBar(title: '$title is coming soon');
+  Widget build(BuildContext context, WidgetRef ref) {
+    final library = ref.watch(currentLibraryProvider);
+    if (library == null) return const SizedBox.shrink();
+
+    Future<void> assignSeat() async {
+      bool unassigned(MemberShiftModel s) => s.isActive && !s.hasSeat;
+      final member = await XMemberSheets.pick(context, title: 'Assign seat to', where: (m) => m.shifts.any(unassigned));
+      if (member == null || !context.mounted) return;
+      final shift = await XMemberSheets.pickShift(
+        context,
+        member.shifts.where(unassigned).toList(),
+        title: 'Which shift?',
+      );
+      if (shift != null && context.mounted) await XMemberSheets.changeShift(context, member, shift);
+    }
+
+    Future<void> collectFee({required bool expiredOnly}) async {
+      final member = await XMemberSheets.pick(
+        context,
+        title: expiredOnly ? 'Renew plan of' : 'Collect fee from',
+        where: expiredOnly ? (m) => !m.isActive : null,
+      );
+      if (member != null && context.mounted) await XMemberSheets.renew(context, member);
+    }
 
     final actions = <(IconData, String, VoidCallback)>[
-      (Iconsax.element_3, 'Assign Seat', () => comingSoon('Assign Seat')),
-      (Iconsax.money_recive, 'Collect Fee', () => comingSoon('Collect Fee')),
-      (Iconsax.refresh_2, 'Renew Plan', () => comingSoon('Renew Plan')),
-      (Iconsax.user_add, 'Add Member', () => comingSoon('Add Member')),
+      if (library.can(StaffPermission.assignSeats)) (Iconsax.element_3, 'Assign Seat', assignSeat),
+      if (library.can(StaffPermission.collectFees)) ...[
+        (Iconsax.money_recive, 'Collect Fee', () => collectFee(expiredOnly: false)),
+        (Iconsax.refresh_2, 'Renew Plan', () => collectFee(expiredOnly: true)),
+      ],
+      if (library.can(StaffPermission.addMembers))
+        (Iconsax.user_add, 'Add Member', () => context.push(XRoutes.memberNew)),
     ];
+    if (actions.isEmpty) return Text('No actions for your login.', style: Theme.of(context).textTheme.labelMedium);
 
     return LayoutBuilder(
       builder: (context, constraints) => GridView.count(
