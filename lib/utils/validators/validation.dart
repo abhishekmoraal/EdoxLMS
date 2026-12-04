@@ -32,6 +32,42 @@ class XValidator {
     return validatePhoneNumber(value);
   }
 
+  /// Required email (a member's email is their ID in the EDOX student app).
+  static String? validateEmail(String? value) {
+    if (value == null || value.trim().isEmpty) return 'Email is required.';
+    return validateOptionalEmail(value);
+  }
+
+  /// Password strength: at least 8 characters with an upper case letter, a lower case letter and a number.
+  static String? validatePassword(String? value) {
+    final v = value ?? '';
+    if (v.isEmpty) return 'Password is required.';
+    final missing = passwordRules.entries.where((e) => !e.value.hasMatch(v)).map((e) => e.key).toList();
+    return missing.isEmpty ? null : 'Password needs ${missing.join(', ')}.';
+  }
+
+  /// The rules of [validatePassword], in the words shown to the user.
+  static final passwordRules = {
+    'at least 8 characters': RegExp(r'^.{8,}$'),
+    'an upper case letter': RegExp(r'[A-Z]'),
+    'a lower case letter': RegExp(r'[a-z]'),
+    'a number': RegExp(r'[0-9]'),
+  };
+
+  /// 0 = empty, 1 = weak, 2 = fair, 3 = good, 4 = strong. Strong needs every rule plus a symbol or 12+ characters.
+  static int passwordStrength(String value) {
+    if (value.isEmpty) return 0;
+    final met = passwordRules.values.where((r) => r.hasMatch(value)).length;
+    if (met < 4) return met <= 2 ? 1 : 2;
+    return RegExp(r'[^A-Za-z0-9]').hasMatch(value) || value.length >= 12 ? 4 : 3;
+  }
+
+  /// "Confirm password" must match.
+  static String? validateConfirmPassword(String? value, String password) {
+    if ((value ?? '').isEmpty) return 'Confirm your password.';
+    return value == password ? null : 'Passwords do not match.';
+  }
+
   /// Optional email
   static String? validateOptionalEmail(String? value) {
     if (value == null || value.trim().isEmpty) return null;
@@ -62,6 +98,24 @@ class XValidator {
     final number = int.tryParse((value ?? '').trim());
     if (number == null || number < min || number > max) return '$fieldName must be between $min and $max.';
     return null;
+  }
+
+  /// An IPv4 address like 192.168.1.201 (empty is allowed when [required] is false).
+  static String? validateIpv4(String? value, {bool required = false}) {
+    final text = (value ?? '').trim();
+    if (text.isEmpty) return required ? 'Enter the device IP address.' : null;
+    final parts = text.split('.');
+    final valid =
+        parts.length == 4 && parts.every((p) => RegExp(r'^(0|[1-9][0-9]{0,2})$').hasMatch(p) && int.parse(p) <= 255);
+    return valid ? null : 'Enter a valid IP address, like 192.168.1.201.';
+  }
+
+  /// A port number from 1 to 65535 (empty is allowed).
+  static String? validatePort(String? value) {
+    final text = (value ?? '').trim();
+    if (text.isEmpty) return null;
+    final port = int.tryParse(text);
+    return port == null || port < 1 || port > 65535 ? 'The port must be a number from 1 to 65535.' : null;
   }
 
   static const _d = [

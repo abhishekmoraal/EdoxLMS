@@ -1,31 +1,21 @@
 import 'package:flutter/material.dart';
 
-import '../../../../../utils/constants/enums.dart';
 import '../../../../../utils/constants/sizes.dart';
-import '../../../../../utils/constants/text_strings.dart';
 
+/// -- Title and subtitle of the Sign in and Create your ID screens.
 class LoginHeader extends StatelessWidget {
-  const LoginHeader({super.key, required this.role});
+  const LoginHeader({super.key, required this.title, required this.subTitle});
 
-  final LoginRole role;
+  final String title, subTitle;
 
   @override
   Widget build(BuildContext context) {
-    final isAdministration = role == LoginRole.administration;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          isAdministration ? XTexts.administrationLoginTitle : XTexts.adminLoginTitle,
-          style: Theme.of(context).textTheme.headlineMedium,
-        ),
+        Text(title, style: Theme.of(context).textTheme.headlineMedium),
         const SizedBox(height: XSizes.sm),
-        Text(XTexts.loginHeading, style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: XSizes.xs),
-        Text(
-          isAdministration ? XTexts.administrationLoginSubTitle : XTexts.adminLoginSubTitle,
-          style: Theme.of(context).textTheme.labelMedium,
-        ),
+        Text(subTitle, style: Theme.of(context).textTheme.labelMedium),
       ],
     );
   }

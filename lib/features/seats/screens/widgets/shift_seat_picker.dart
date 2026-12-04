@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax/iconsax.dart';
 
+import '../../../../utils/constants/colors.dart';
 import '../../../../utils/constants/sizes.dart';
 import '../../controllers/seat_controller.dart';
 import '../../models/seat_models.dart';
+import '../seats/widgets/seat_card.dart';
 
 /// -- Seat for the chosen shifts. By default one seat that is free in every chosen shift at the same time;
 /// "Different seat per shift" shows one picker per shift.
@@ -61,7 +63,24 @@ class _XShiftSeatPickerState extends ConsumerState<XShiftSeatPicker> {
       required ValueChanged<String?> onChanged,
     }) {
       final free = freeFor(forShifts);
-      final current = free.any((s) => s.id == value) ? value : null;
+      final freeIds = {for (final s in free) s.id};
+      final current = freeIds.contains(value) ? value : null;
+      // Every seat with its state for the chosen shift(s): only Free seats can be chosen.
+      final listed = seats.where((s) => !s.underMaintenance).toList()
+        ..sort((a, b) => a.series == b.series ? a.number.compareTo(b.number) : a.series.compareTo(b.series));
+      SeatShiftStatus stateOf(SeatModel seat) => freeIds.contains(seat.id)
+          ? const SeatShiftStatus(SeatShiftState.free)
+          : seatStatusForShifts(
+              seatShiftStatuses(
+                seatId: seat.id,
+                shifts: forShifts,
+                allShifts: allShifts,
+                assignments: assignments,
+                from: widget.from,
+                to: widget.to,
+                exceptAssignmentIds: widget.exceptAssignmentIds,
+              ),
+            );
       return DropdownButtonFormField<String?>(
         key: ValueKey('$label-${forShifts.map((s) => s.id).join()}-${widget.from}-${widget.to}'),
         initialValue: current,
@@ -74,7 +93,13 @@ class _XShiftSeatPickerState extends ConsumerState<XShiftSeatPicker> {
         ),
         items: [
           const DropdownMenuItem(value: null, child: Text('No seat for now (Unassigned)')),
-          for (final seat in free) DropdownMenuItem(value: seat.id, child: Text(seat.label)),
+          for (final seat in listed)
+            if (stateOf(seat) case final status)
+              DropdownMenuItem(
+                value: seat.id,
+                enabled: status.isFree,
+                child: XSeatOption(label: seat.label, status: status),
+              ),
         ],
         onChanged: onChanged,
       );
@@ -111,6 +136,48 @@ class _XShiftSeatPickerState extends ConsumerState<XShiftSeatPicker> {
             ),
             const SizedBox(height: XSizes.spaceBtwInputFields),
           ],
+      ],
+    );
+  }
+}
+
+/// -- A seat in the picker: dot and label, then "Free", "Not valid" or the member who booked it (greyed out).
+class XSeatOption extends StatelessWidget {
+  const XSeatOption({super.key, required this.label, required this.status});
+
+  final String label;
+  final SeatShiftStatus status;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final selectable = status.isFree;
+    final text = switch (status.state) {
+      SeatShiftState.booked => status.booking!.memberName,
+      SeatShiftState.notValid => 'Not valid',
+      SeatShiftState.free => 'Free',
+    };
+    return Row(
+      children: [
+        Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(color: seatShiftColor(status.state), shape: BoxShape.circle),
+        ),
+        const SizedBox(width: XSizes.sm),
+        Text(label, style: selectable ? textTheme.bodyLarge : textTheme.bodyLarge!.copyWith(color: XColors.darkGrey)),
+        const SizedBox(width: XSizes.sm),
+        Expanded(
+          child: Text(
+            text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: textTheme.labelMedium!.copyWith(
+              color: selectable ? XColors.success : XColors.darkGrey,
+              fontWeight: status.state == SeatShiftState.booked ? FontWeight.w700 : null,
+            ),
+          ),
+        ),
       ],
     );
   }

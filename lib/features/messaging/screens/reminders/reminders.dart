@@ -62,7 +62,7 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
                       for (final d in [1, 2, 3, 5, 7, 10, 15])
                         DropdownMenuItem(value: d, child: Text('$d days before')),
                     ],
-                    onChanged: library.isOwner && !library.isReadOnly
+                    onChanged: library.canManage
                         ? (value) => xRun(
                             () => ref.read(libraryControllerProvider).updateReminderDays(library.id, value!),
                             errorTitle: 'Could not save',

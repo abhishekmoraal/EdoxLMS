@@ -2,21 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:iconsax/iconsax.dart';
 
+import '../../../../common/widgets/images/logo.dart';
 import '../../../../routes/routes.dart';
-import '../../../../utils/constants/colors.dart';
 import '../../../../utils/constants/sizes.dart';
 import '../../../../utils/constants/text_strings.dart';
-import '../../../../utils/helpers/helper_function.dart';
 
-/// -- First screen. Admin login is the main action; Administration is only a small,
-/// low-visibility link, since the product is for library owners.
+/// -- First screen: Sign in or Create your ID (Google) for everyone. After Google the app opens the right role.
 class StartScreen extends StatelessWidget {
   const StartScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final dark = XHelperFunctions.isDarkMode(context);
-
     return Scaffold(
       body: SafeArea(
         child: Stack(
@@ -30,11 +26,7 @@ class StartScreen extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       /// Logo
-                      CircleAvatar(
-                        radius: 44,
-                        backgroundColor: dark ? XColors.darkContainer : XColors.primaryBackground,
-                        child: const Icon(Iconsax.book_1, size: 44, color: XColors.primary),
-                      ),
+                      const XLogo(size: 96),
                       const SizedBox(height: XSizes.spaceBtwSections),
 
                       /// Title and SubTitle
@@ -51,32 +43,27 @@ class StartScreen extends StatelessWidget {
                       ),
                       const SizedBox(height: XSizes.spaceBtwSections),
 
-                      /// Admin Button
+                      /// Sign in and Create your ID
                       SizedBox(
                         width: double.infinity,
                         child: ElevatedButton.icon(
-                          onPressed: () => context.push(XRoutes.adminLogin),
-                          icon: const Icon(Iconsax.shop),
-                          label: const Text(XTexts.youAreAdmin),
+                          onPressed: () => context.push(XRoutes.login),
+                          icon: const Icon(Iconsax.login),
+                          label: const Text(XTexts.signInButton),
+                        ),
+                      ),
+                      const SizedBox(height: XSizes.spaceBtwItems),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: () => context.push(XRoutes.signUp),
+                          icon: const Icon(Iconsax.user_add),
+                          label: const Text(XTexts.signUpButton),
                         ),
                       ),
                     ],
                   ),
                 ),
-              ),
-            ),
-
-            /// Administration Link (kept small on purpose)
-            Positioned(
-              right: XSizes.sm,
-              bottom: XSizes.sm,
-              child: TextButton(
-                onPressed: () => context.push(XRoutes.administrationLogin),
-                style: TextButton.styleFrom(
-                  foregroundColor: XColors.darkGrey.withValues(alpha: 0.7),
-                  textStyle: const TextStyle(fontSize: 11),
-                ),
-                child: const Text(XTexts.administrationLink),
               ),
             ),
           ],

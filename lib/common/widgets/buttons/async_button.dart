@@ -13,12 +13,16 @@ class XAsyncButton extends StatefulWidget {
     this.errorTitle = 'Could not save',
     this.outlined = false,
     this.icon,
+    this.leading,
   });
 
   final String label, errorTitle;
   final Future<void> Function()? onPressed;
   final bool outlined;
   final IconData? icon;
+
+  /// A widget shown before the label instead of [icon] (e.g. the Google mark).
+  final Widget? leading;
 
   @override
   State<XAsyncButton> createState() => _XAsyncButtonState();
@@ -45,7 +49,7 @@ class _XAsyncButtonState extends State<XAsyncButton> {
         ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
         : Text(widget.label);
     final onPressed = widget.onPressed == null || _busy ? null : _run;
-    final icon = widget.icon == null || _busy ? null : Icon(widget.icon);
+    final icon = _busy ? null : widget.leading ?? (widget.icon == null ? null : Icon(widget.icon));
     return SizedBox(
       width: double.infinity,
       child: widget.outlined

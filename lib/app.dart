@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'features/authentication/controllers/session_guard.dart';
+import 'features/authentication/screens/guest/guest_widgets.dart';
 import 'features/personalization/controllers/theme_controller.dart';
 import 'routes/app_router.dart';
 import 'utils/constants/text_strings.dart';
@@ -24,7 +25,7 @@ class App extends ConsumerWidget {
       routerConfig: ref.watch(appRouterProvider),
 
       /// Max 3 devices: signs this device out when a newer login removed its session.
-      builder: (context, child) => XSessionGuard(child: child ?? const SizedBox.shrink()),
+      builder: (context, child) => XSessionGuard(child: XGuestGate(child: child ?? const SizedBox.shrink())),
     );
   }
 }

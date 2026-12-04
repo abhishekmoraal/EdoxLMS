@@ -6,13 +6,6 @@ import '../../insights/controllers/insights_controller.dart';
 import '../../library/controllers/library_controller.dart';
 import '../models/expense_models.dart';
 
-/// -- Expenses of one month (key: first day of the month).
-final expensesProvider = FutureProvider.family<List<ExpenseModel>, DateTime>((ref, month) async {
-  final libraryId = ref.watch(currentLibraryIdProvider);
-  if (libraryId == null) return const [];
-  return ref.watch(expenseRepositoryProvider).fetchExpenses(libraryId, month);
-});
-
 final customCategoriesProvider = FutureProvider<List<ExpenseCategoryModel>>((ref) async {
   final libraryId = ref.watch(currentLibraryIdProvider);
   if (libraryId == null) return const [];
@@ -31,6 +24,22 @@ final salaryStaffProvider = FutureProvider<List<SalaryStaffModel>>((ref) async {
   return ref.watch(expenseRepositoryProvider).fetchSalaryStaff(libraryId);
 });
 
+/// -- Expenses of the 6 months ending with [month] (summary, category bars and trend).
+final expenseMonthsProvider = FutureProvider.family<List<ExpenseModel>, DateTime>((ref, month) async {
+  final libraryId = ref.watch(currentLibraryIdProvider);
+  if (libraryId == null) return const [];
+  return ref
+      .watch(expenseRepositoryProvider)
+      .fetchExpenseMonths(libraryId, DateTime(month.year, month.month - 5), month);
+});
+
+/// -- Every salary payment, newest first (salary dashboard and history).
+final salaryPaymentsProvider = FutureProvider<List<ExpenseModel>>((ref) async {
+  final libraryId = ref.watch(currentLibraryIdProvider);
+  if (libraryId == null) return const [];
+  return ref.watch(expenseRepositoryProvider).fetchSalaryPayments(libraryId);
+});
+
 final expenseControllerProvider = Provider<ExpenseController>(ExpenseController.new);
 
 class ExpenseController {
@@ -42,7 +51,8 @@ class ExpenseController {
   String get _libraryId => _ref.read(currentLibraryIdProvider)!;
 
   void _refreshExpenses() {
-    _ref.invalidate(expensesProvider);
+    _ref.invalidate(expenseMonthsProvider);
+    _ref.invalidate(salaryPaymentsProvider);
     _ref.invalidate(insightsProvider);
   }
 
@@ -71,11 +81,6 @@ class ExpenseController {
 
   Future<void> addCategory(String name) async {
     await _repository.addCategory(_libraryId, name);
-    _ref.invalidate(customCategoriesProvider);
-  }
-
-  Future<void> deleteCategory(String id) async {
-    await _repository.deleteCategory(id);
     _ref.invalidate(customCategoriesProvider);
   }
 

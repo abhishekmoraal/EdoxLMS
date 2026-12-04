@@ -20,6 +20,19 @@ final shiftsProvider = FutureProvider<List<ShiftModel>>((ref) async {
   return all.where((s) => s.enabled).toList();
 });
 
+/// -- The shift chosen on the Seats screens (null = all shifts). Shared, so a group opens with the same shift.
+final seatShiftFilterProvider = NotifierProvider<SeatShiftFilter, String?>(SeatShiftFilter.new);
+
+class SeatShiftFilter extends Notifier<String?> {
+  @override
+  String? build() {
+    ref.watch(currentLibraryIdProvider);
+    return null;
+  }
+
+  void select(String? shiftId) => state = shiftId;
+}
+
 final seatsProvider = FutureProvider<List<SeatModel>>((ref) async {
   final libraryId = ref.watch(currentLibraryIdProvider);
   if (libraryId == null) return const [];
@@ -45,7 +58,7 @@ final lockersProvider = FutureProvider<List<LockerModel>>((ref) async {
   return ref.watch(seatRepositoryProvider).fetchLockers(libraryId);
 });
 
-final lockerHoldersProvider = FutureProvider<Map<String, String>>((ref) async {
+final lockerHoldersProvider = FutureProvider<Map<String, LockerHolder>>((ref) async {
   final libraryId = ref.watch(currentLibraryIdProvider);
   if (libraryId == null) return const {};
   return ref.watch(seatRepositoryProvider).fetchLockerHolders(libraryId);
@@ -73,6 +86,70 @@ List<SeatModel> freeSeatsFor({
         a.seatId!,
   };
   return seats.where((seat) => !seat.underMaintenance && !taken.contains(seat.id)).toList();
+}
+
+/// -- What one shift row of a seat shows.
+enum SeatShiftState {
+  /// A member booked exactly this shift.
+  booked,
+
+  /// Nobody booked this shift, but it overlaps a shift booked on this seat.
+  notValid,
+
+  /// Nobody booked it and it overlaps no booked shift.
+  free,
+}
+
+class SeatShiftStatus {
+  const SeatShiftStatus(this.state, [this.booking]);
+
+  final SeatShiftState state;
+
+  /// The booking of this exact shift (only when [state] is booked).
+  final SeatAssignment? booking;
+
+  bool get isFree => state == SeatShiftState.free;
+}
+
+/// -- Display state of each of [shifts] on [seatId] between [from] and [to] (both today for the seat grid):
+/// Booked (the exact shift is booked), Not valid (it overlaps a booked shift) or Free. Display only — the booking
+/// rules are freeSeatsFor and the database.
+Map<String, SeatShiftStatus> seatShiftStatuses({
+  required String seatId,
+  required List<ShiftModel> shifts,
+  required List<ShiftModel> allShifts,
+  required List<SeatAssignment> assignments,
+  required DateTime from,
+  required DateTime to,
+  Set<String> exceptAssignmentIds = const {},
+}) {
+  final shiftById = {for (final s in allShifts) s.id: s};
+  final bookings = [
+    for (final a in assignments)
+      if (a.seatId == seatId && !exceptAssignmentIds.contains(a.id) && a.overlapsDates(from, to)) a,
+  ];
+  return {
+    for (final shift in shifts)
+      shift.id: () {
+        final exact = bookings.where((a) => a.shiftId == shift.id).firstOrNull;
+        if (exact != null) return SeatShiftStatus(SeatShiftState.booked, exact);
+        if (bookings.any((a) => shiftById[a.shiftId]?.overlaps(shift) ?? false)) {
+          return const SeatShiftStatus(SeatShiftState.notValid);
+        }
+        return const SeatShiftStatus(SeatShiftState.free);
+      }(),
+  };
+}
+
+/// -- One state for a seat when several shifts are chosen together: Booked if any of them is booked, else Not valid
+/// if any overlaps a booking, else Free.
+SeatShiftStatus seatStatusForShifts(Map<String, SeatShiftStatus> statuses) {
+  final booked = statuses.values.where((s) => s.state == SeatShiftState.booked).firstOrNull;
+  if (booked != null) return booked;
+  if (statuses.values.any((s) => s.state == SeatShiftState.notValid)) {
+    return const SeatShiftStatus(SeatShiftState.notValid);
+  }
+  return const SeatShiftStatus(SeatShiftState.free);
 }
 
 /// -- Who holds [seat] in [shift] today (an overlapping shift counts), or null when free.
@@ -127,6 +204,18 @@ class SeatController {
     final added = await _repository.addSeats(_libraryId, series, from, to);
     _refreshSeats();
     return added;
+  }
+
+  Future<int> renameSeatGroup(String oldName, String newName) async {
+    final renamed = await _repository.renameSeatGroup(_libraryId, oldName, newName);
+    _refreshSeats();
+    return renamed;
+  }
+
+  Future<({int seats, int unassigned})> deleteSeatGroup(String name) async {
+    final result = await _repository.deleteSeatGroup(_libraryId, name);
+    _refreshSeats();
+    return result;
   }
 
   Future<void> setMaintenance(String seatId, bool value) async {

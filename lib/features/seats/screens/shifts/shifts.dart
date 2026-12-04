@@ -35,38 +35,48 @@ class ShiftsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final shifts = ref.watch(allShiftsProvider);
-    final library = ref.watch(currentLibraryProvider)!;
-    final canEdit = library.isOwner && !library.isReadOnly;
-
     return Scaffold(
       appBar: const XAppBar(title: Text('Shifts'), showBackArrow: true),
       body: RefreshIndicator(
         onRefresh: () => ref.refresh(allShiftsProvider.future),
-        child: XAsyncView<List<ShiftModel>>(
-          value: shifts,
-          onRetry: () => ref.invalidate(allShiftsProvider),
-          builder: (list) => ListView(
-            padding: const EdgeInsets.all(XSizes.defaultSpace),
-            children: [
-              Text(
-                'Turn on only the shifts you use. Two shifts can share a seat only if their timings do not overlap.',
-                style: Theme.of(context).textTheme.labelMedium,
-              ),
-              const SizedBox(height: XSizes.spaceBtwItems),
+        child: ListView(padding: const EdgeInsets.all(XSizes.defaultSpace), children: const [XShiftSetup()]),
+      ),
+    );
+  }
+}
 
-              /// 24-hour timeline
-              XShiftTimeline(shifts: list.where((s) => s.enabled).toList()),
-              const SizedBox(height: XSizes.spaceBtwSections),
+/// -- The shift setup of the open library (timeline and the three groups). Shared by Settings > Shifts and the
+/// library setup steps.
+class XShiftSetup extends ConsumerWidget {
+  const XShiftSetup({super.key});
 
-              /// Groups
-              for (final group in ShiftGroup.values) ...[
-                _GroupCard(group: group, shifts: list.where((s) => s.type.group == group).toList(), canEdit: canEdit),
-                const SizedBox(height: XSizes.spaceBtwItems),
-              ],
-            ],
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final shifts = ref.watch(allShiftsProvider);
+    final canEdit = ref.watch(currentLibraryProvider)?.canManage ?? false;
+
+    return XAsyncView<List<ShiftModel>>(
+      value: shifts,
+      onRetry: () => ref.invalidate(allShiftsProvider),
+      builder: (list) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Turn on only the shifts you use. Two shifts can share a seat only if their timings do not overlap.',
+            style: Theme.of(context).textTheme.labelMedium,
           ),
-        ),
+          const SizedBox(height: XSizes.spaceBtwItems),
+
+          /// 24-hour timeline
+          XShiftTimeline(shifts: list.where((s) => s.enabled).toList()),
+          const SizedBox(height: XSizes.spaceBtwSections),
+
+          /// Groups
+          for (final group in ShiftGroup.values) ...[
+            _GroupCard(group: group, shifts: list.where((s) => s.type.group == group).toList(), canEdit: canEdit),
+            const SizedBox(height: XSizes.spaceBtwItems),
+          ],
+        ],
       ),
     );
   }
@@ -368,12 +378,19 @@ class XShiftTimeline extends StatelessWidget {
           Row(
             children: [
               const SizedBox(width: 96),
+              // Each label sits at its point of the day (0, 6, 12, 18, 24 h), so narrow phones never overflow.
               Expanded(
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    for (final h in ['12 AM', '6 AM', '12 PM', '6 PM', '12 AM']) Text(h, style: textTheme.labelSmall),
-                  ],
+                child: SizedBox(
+                  height: 16,
+                  child: Stack(
+                    children: [
+                      for (final (i, h) in const ['12 AM', '6 AM', '12 PM', '6 PM', '12 AM'].indexed)
+                        Align(
+                          alignment: Alignment(-1 + i * 0.5, 0),
+                          child: Text(h, maxLines: 1, style: textTheme.labelSmall),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ],

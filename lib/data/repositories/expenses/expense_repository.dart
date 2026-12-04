@@ -3,10 +3,10 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../features/expenses/models/expense_models.dart';
 import '../../../utils/helpers/helper_function.dart';
-import '../supabase_client.dart';
+import '../guest/guest_mode.dart';
 
 final expenseRepositoryProvider = Provider<ExpenseRepository>(
-  (ref) => ExpenseRepository(ref.watch(supabaseClientProvider)),
+  (ref) => ExpenseRepository(ref.watch(dataClientProvider)),
 );
 
 class ExpenseRepository {
@@ -16,17 +16,28 @@ class ExpenseRepository {
 
   /* ---------------------------- Expenses ---------------------------------*/
 
-  /// Expenses of one calendar month.
-  Future<List<ExpenseModel>> fetchExpenses(String libraryId, DateTime month) async {
-    final first = DateTime(month.year, month.month);
-    final next = DateTime(month.year, month.month + 1);
+  /// Expenses from the first day of [fromMonth] to the end of [toMonth] (for the 6-month trend).
+  Future<List<ExpenseModel>> fetchExpenseMonths(String libraryId, DateTime fromMonth, DateTime toMonth) async {
     final rows = await _supabase
         .from('expenses')
         .select()
         .eq('library_id', libraryId)
-        .gte('spent_on', XHelperFunctions.toDbDate(first))
-        .lt('spent_on', XHelperFunctions.toDbDate(next))
+        .gte('spent_on', XHelperFunctions.toDbDate(DateTime(fromMonth.year, fromMonth.month)))
+        .lt('spent_on', XHelperFunctions.toDbDate(DateTime(toMonth.year, toMonth.month + 1)))
         .order('spent_on', ascending: false);
+    return rows.map(ExpenseModel.fromJson).toList();
+  }
+
+  /// Salary payments ("Staff salary" expenses), newest first.
+  Future<List<ExpenseModel>> fetchSalaryPayments(String libraryId) async {
+    final rows = await _supabase
+        .from('expenses')
+        .select()
+        .eq('library_id', libraryId)
+        .eq('category', ExpenseModel.salaryCategory)
+        .order('spent_on', ascending: false)
+        .order('created_at', ascending: false)
+        .limit(500);
     return rows.map(ExpenseModel.fromJson).toList();
   }
 
@@ -62,7 +73,11 @@ class ExpenseRepository {
   /* ---------------------------- Custom categories ---------------------------------*/
 
   Future<List<ExpenseCategoryModel>> fetchCategories(String libraryId) async {
-    final rows = await _supabase.from('expense_categories').select().eq('library_id', libraryId).order('name');
+    final rows = await _supabase
+        .from('expense_categories')
+        .select()
+        .eq('library_id', libraryId)
+        .order('name', ascending: true);
     return rows.map(ExpenseCategoryModel.fromJson).toList();
   }
 
@@ -70,14 +85,14 @@ class ExpenseRepository {
     await _supabase.from('expense_categories').insert({'library_id': libraryId, 'name': name.trim()});
   }
 
-  Future<void> deleteCategory(String id) async {
-    await _supabase.from('expense_categories').delete().eq('id', id);
-  }
-
   /* ---------------------------- Staff salaries ---------------------------------*/
 
   Future<List<SalaryStaffModel>> fetchSalaryStaff(String libraryId) async {
-    final rows = await _supabase.from('salary_staff').select().eq('library_id', libraryId).order('name');
+    final rows = await _supabase
+        .from('salary_staff')
+        .select()
+        .eq('library_id', libraryId)
+        .order('name', ascending: true);
     return rows.map(SalaryStaffModel.fromJson).toList();
   }
 

@@ -1,0 +1,151 @@
+import 'package:flutter/material.dart';
+import 'package:iconsax/iconsax.dart';
+
+import '../../../../../utils/constants/colors.dart';
+import '../../../../../utils/constants/sizes.dart';
+import '../../../../../utils/validators/validation.dart';
+
+/// -- Email field of the auth screens.
+class XEmailField extends StatelessWidget {
+  const XEmailField({super.key, required this.controller, this.onSubmitted});
+
+  final TextEditingController controller;
+  final ValueChanged<String>? onSubmitted;
+
+  @override
+  Widget build(BuildContext context) {
+    return TextFormField(
+      key: const ValueKey('auth_email'),
+      controller: controller,
+      keyboardType: TextInputType.emailAddress,
+      autocorrect: false,
+      autofillHints: const [AutofillHints.email],
+      textInputAction: TextInputAction.next,
+      validator: XValidator.validateEmail,
+      onFieldSubmitted: onSubmitted,
+      decoration: const InputDecoration(prefixIcon: Icon(Iconsax.direct_right), labelText: 'Email'),
+    );
+  }
+}
+
+/// -- Password field with a show / hide button.
+class XPasswordField extends StatefulWidget {
+  const XPasswordField({
+    super.key,
+    required this.controller,
+    this.label = 'Password',
+    this.validator,
+    this.onChanged,
+    this.onSubmitted,
+    this.newPassword = false,
+  });
+
+  final TextEditingController controller;
+  final String label;
+  final FormFieldValidator<String>? validator;
+  final ValueChanged<String>? onChanged;
+  final ValueChanged<String>? onSubmitted;
+
+  /// A new password (password managers offer to make one) rather than the current one.
+  final bool newPassword;
+
+  @override
+  State<XPasswordField> createState() => _XPasswordFieldState();
+}
+
+class _XPasswordFieldState extends State<XPasswordField> {
+  bool _hidden = true;
+
+  @override
+  Widget build(BuildContext context) {
+    return TextFormField(
+      controller: widget.controller,
+      obscureText: _hidden,
+      autocorrect: false,
+      enableSuggestions: false,
+      autofillHints: [widget.newPassword ? AutofillHints.newPassword : AutofillHints.password],
+      validator: widget.validator ?? (v) => (v ?? '').isEmpty ? 'Password is required.' : null,
+      onChanged: widget.onChanged,
+      onFieldSubmitted: widget.onSubmitted,
+      decoration: InputDecoration(
+        prefixIcon: const Icon(Iconsax.password_check),
+        labelText: widget.label,
+        suffixIcon: IconButton(
+          tooltip: _hidden ? 'Show password' : 'Hide password',
+          onPressed: () => setState(() => _hidden = !_hidden),
+          icon: Icon(_hidden ? Iconsax.eye_slash : Iconsax.eye),
+        ),
+      ),
+    );
+  }
+}
+
+/// -- Weak / Fair / Good / Strong bar under a new password, with the rules still missing.
+class XPasswordStrength extends StatelessWidget {
+  const XPasswordStrength({super.key, required this.password});
+
+  final String password;
+
+  static const _labels = ['', 'Weak', 'Fair', 'Good', 'Strong'];
+  static const _colors = [XColors.grey, XColors.error, XColors.warning, XColors.info, XColors.success];
+
+  @override
+  Widget build(BuildContext context) {
+    final strength = XValidator.passwordStrength(password);
+    final missing = XValidator.passwordRules.entries.where((e) => !e.value.hasMatch(password)).map((e) => e.key);
+    final textTheme = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            for (var i = 1; i <= 4; i++) ...[
+              if (i > 1) const SizedBox(width: XSizes.xs),
+              Expanded(
+                child: Container(
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: i <= strength ? _colors[strength] : XColors.grey.withValues(alpha: 0.35),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: XSizes.xs),
+        Text(
+          password.isEmpty
+              ? 'Use 8+ characters with upper and lower case letters and a number.'
+              : missing.isEmpty
+              ? _labels[strength]
+              : '${_labels[strength]} · needs ${missing.join(', ')}',
+          key: const ValueKey('password_strength'),
+          style: textTheme.labelMedium?.copyWith(color: password.isEmpty ? null : _colors[strength]),
+        ),
+      ],
+    );
+  }
+}
+
+/// -- "or" between the email form and "Continue with Google".
+class XOrDivider extends StatelessWidget {
+  const XOrDivider({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: XSizes.spaceBtwItems),
+      child: Row(
+        children: [
+          const Expanded(child: Divider()),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: XSizes.sm),
+            child: Text('or', style: Theme.of(context).textTheme.labelMedium),
+          ),
+          const Expanded(child: Divider()),
+        ],
+      ),
+    );
+  }
+}

@@ -50,6 +50,7 @@ class XMemberTile extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(member.fullName, style: textTheme.titleLarge, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  Text(XHelperFunctions.formatPhone(member.mobile), style: textTheme.labelMedium),
                   Text(place, style: textTheme.labelMedium, maxLines: 2, overflow: TextOverflow.ellipsis),
                   if (member.planEnd != null)
                     Text(

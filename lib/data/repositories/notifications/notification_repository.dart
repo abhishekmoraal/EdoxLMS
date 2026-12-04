@@ -3,10 +3,10 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../features/administration/models/admin_models.dart';
 import '../../../features/dashboard/models/dashboard_models.dart';
-import '../supabase_client.dart';
+import '../guest/guest_mode.dart';
 
 final notificationRepositoryProvider = Provider<NotificationRepository>(
-  (ref) => NotificationRepository(ref.watch(supabaseClientProvider)),
+  (ref) => NotificationRepository(ref.watch(dataClientProvider)),
 );
 
 /// -- In-app notifications, announcements to members and support messages.
@@ -18,6 +18,19 @@ class NotificationRepository {
   String? get _uid => _supabase.auth.currentUser?.id;
 
   /* ---------------------------- Notifications ---------------------------------*/
+
+  /// Saves this device's push token for the signed-in user (and the library open on it).
+  Future<void> registerDeviceToken(String token, String platform, String? libraryId) async {
+    await _supabase.rpc(
+      'register_device_token',
+      params: {'p_token': token, 'p_platform': platform, 'p_library': libraryId},
+    );
+  }
+
+  /// Logout: this device stops getting pushes for the account.
+  Future<void> unregisterDeviceToken(String token) async {
+    await _supabase.rpc('unregister_device_token', params: {'p_token': token});
+  }
 
   Future<List<NotificationModel>> fetchNotifications() async {
     final rows = await _supabase

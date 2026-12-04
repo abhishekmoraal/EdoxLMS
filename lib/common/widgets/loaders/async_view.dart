@@ -5,6 +5,7 @@ import 'package:iconsax/iconsax.dart';
 import '../../../utils/constants/colors.dart';
 import '../../../utils/constants/sizes.dart';
 import '../../../utils/exceptions/exception_handler.dart';
+import 'animation_view.dart';
 
 /// -- Shows a loader, an error with "Try again", or the data of an [AsyncValue].
 class XAsyncView<T> extends StatelessWidget {
@@ -58,9 +59,12 @@ class XErrorView extends StatelessWidget {
 
 /// -- Nothing to show yet, with an optional action.
 class XEmptyState extends StatelessWidget {
-  const XEmptyState({super.key, required this.icon, required this.title, this.subTitle, this.action});
+  const XEmptyState({super.key, required this.icon, required this.title, this.subTitle, this.action, this.animation});
 
   final IconData icon;
+
+  /// A Lottie file from XAssets shown instead of [icon] (plays once; [icon] stays the fallback).
+  final String? animation;
   final String title;
   final String? subTitle;
   final Widget? action;
@@ -73,7 +77,10 @@ class XEmptyState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 48, color: XColors.primary),
+            if (animation != null)
+              XAnimation(animation!, size: 120, fallbackIcon: icon)
+            else
+              Icon(icon, size: 48, color: XColors.primary),
             const SizedBox(height: XSizes.spaceBtwItems),
             Text(title, textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineSmall),
             if (subTitle != null) ...[

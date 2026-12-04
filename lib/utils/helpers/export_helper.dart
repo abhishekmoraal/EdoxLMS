@@ -1,7 +1,9 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:share_plus/share_plus.dart';
+
+import 'file_saver/file_saver.dart';
 
 /// -- CSV files (open in Excel / Google Sheets). Shared on phones, downloaded on the web.
 class XExportHelper {
@@ -22,21 +24,14 @@ class XExportHelper {
     return buffer.toString();
   }
 
-  /// Several tables in one file, each under its own title line.
-  static String sectionsToCsv(Map<String, (List<String>, List<List<Object?>>)> sections) {
-    final buffer = StringBuffer();
-    sections.forEach((title, table) {
-      buffer
-        ..writeln(title)
-        ..write(toCsv(table.$1, table.$2))
-        ..writeln();
-    });
-    return buffer.toString();
-  }
-
   static Future<void> shareCsv(String fileName, String csv) async {
     // UTF-8 BOM so Excel shows ₹ and names correctly.
     final bytes = Uint8List.fromList([0xEF, 0xBB, 0xBF, ...utf8.encode(csv)]);
+    // Browsers only allow the share sheet straight after a tap, not after the data has loaded: download instead.
+    if (kIsWeb) {
+      await XFileSaver.save(bytes, fileName, mimeType: 'text/csv');
+      return;
+    }
     await SharePlus.instance.share(
       ShareParams(
         files: [XFile.fromData(bytes, mimeType: 'text/csv', name: fileName)],

@@ -4,6 +4,7 @@ import 'package:iconsax/iconsax.dart';
 
 import '../../../utils/constants/sizes.dart';
 import '../../../utils/device/device_utility.dart';
+import '../images/logo.dart';
 
 class XAppBar extends StatelessWidget implements PreferredSizeWidget {
   const XAppBar({
@@ -13,6 +14,7 @@ class XAppBar extends StatelessWidget implements PreferredSizeWidget {
     this.leadingIcon,
     this.actions,
     this.leadingOnPressed,
+    this.showLogo = true,
   });
 
   final Widget? title;
@@ -20,6 +22,9 @@ class XAppBar extends StatelessWidget implements PreferredSizeWidget {
   final IconData? leadingIcon;
   final List<Widget>? actions;
   final VoidCallback? leadingOnPressed;
+
+  /// The EDOX Library logo in place of the back arrow on top-level screens.
+  final bool showLogo;
 
   @override
   Widget build(BuildContext context) {
@@ -35,6 +40,8 @@ class XAppBar extends StatelessWidget implements PreferredSizeWidget {
               )
             : leadingIcon != null
             ? IconButton(onPressed: leadingOnPressed, icon: Icon(leadingIcon))
+            : showLogo
+            ? const Padding(padding: EdgeInsets.all(XSizes.sm), child: XLogo(size: 36))
             : null,
         title: title,
         titleSpacing: XSizes.sm,

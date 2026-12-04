@@ -43,7 +43,12 @@ class _SwitcherSheet extends ConsumerWidget {
             ),
             title: Text(library.name),
             subtitle: Text(library.isOwner ? 'Owner' : 'Staff'),
-            trailing: library.isActive ? null : const XStatusChip(label: 'Expired', color: XColors.error),
+            trailing: library.isActive
+                ? null
+                : XStatusChip(
+                    label: library.isSuspended ? 'Suspended' : 'Expired',
+                    color: library.isSuspended ? XColors.warning : XColors.error,
+                  ),
             onTap: () {
               ref.read(libraryControllerProvider).switchLibrary(library.id);
               Navigator.pop(context);
@@ -56,7 +61,7 @@ class _SwitcherSheet extends ConsumerWidget {
           subtitle: const Text('Starts with a 1-month free trial'),
           onTap: () {
             Navigator.pop(context);
-            context.push(XRoutes.onboarding);
+            context.push('${XRoutes.onboarding}?add=1');
           },
         ),
       ],

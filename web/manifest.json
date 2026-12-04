@@ -1,6 +1,6 @@
 {
-    "name": "EDOXLMS",
-    "short_name": "EDOXLMS",
+    "name": "EDOX Library",
+    "short_name": "EDOX Library",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#1E9E6A",

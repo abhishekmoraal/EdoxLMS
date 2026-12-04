@@ -16,10 +16,19 @@ import '../../../../utils/constants/enums.dart';
 import '../../../../utils/constants/sizes.dart';
 import '../../../../utils/helpers/helper_function.dart';
 import '../../../../utils/helpers/launcher_helper.dart';
+import '../../../attendance/controllers/attendance_controller.dart';
+import '../../../attendance/models/attendance_models.dart';
+import '../../../attendance/screens/widgets/attendance_calendar.dart';
+import '../../../biometric/screens/widgets/member_biometric_card.dart';
 import '../../../library/controllers/library_controller.dart';
 import '../../../library/models/library_model.dart';
+import '../../controllers/invoice_controller.dart';
 import '../../controllers/member_controller.dart';
+import '../../models/invoice_model.dart';
 import '../../models/member_model.dart';
+import '../invoices/widgets/invoice_card.dart';
+import '../invoices/widgets/invoice_sheets.dart';
+import '../members/widgets/member_card.dart';
 import '../members/widgets/member_tile.dart';
 import 'widgets/member_sheets.dart';
 
@@ -61,15 +70,21 @@ class MemberDetailsScreen extends ConsumerWidget {
               icon: const Icon(Iconsax.message),
             ),
             IconButton(tooltip: 'Call', onPressed: () => XLauncher.call(m.mobile), icon: const Icon(Iconsax.call)),
-            if (library.can(StaffPermission.editMembers) || library.isOwner)
-              PopupMenuButton<String>(
-                onSelected: (value) => _onMenu(context, ref, m, value),
-                itemBuilder: (_) => [
-                  if (library.can(StaffPermission.editMembers))
-                    const PopupMenuItem(value: 'edit', child: Text('Edit details')),
-                  if (library.isOwner && !library.isReadOnly)
-                    const PopupMenuItem(value: 'delete', child: Text('Delete member')),
-                ],
+            if (library.can(StaffPermission.editMembers))
+              IconButton(
+                tooltip: 'Edit details',
+                onPressed: () => context.push(XRoutes.memberEdit(m.id)),
+                icon: const Icon(Iconsax.edit),
+              ),
+            // Move to the Bin (restorable for a month): owner, or staff with "Delete members".
+            if (library.can(StaffPermission.deleteMembers) && m.deletedAt == null)
+              IconButton(
+                key: const ValueKey('member_details_delete'),
+                tooltip: 'Move to Bin',
+                onPressed: () async {
+                  if (await XMemberDelete.run(context, ref, m) && context.mounted) context.pop();
+                },
+                icon: const Icon(Iconsax.trash, color: XColors.error),
               ),
           ],
         ),
@@ -77,6 +92,9 @@ class MemberDetailsScreen extends ConsumerWidget {
           onRefresh: () {
             ref.invalidate(memberPaymentsProvider(memberId));
             ref.invalidate(memberHistoryProvider(memberId));
+            ref.invalidate(memberInvoicesProvider(memberId));
+            ref.invalidate(memberAttendanceProvider);
+            ref.invalidate(attendanceDeviceProvider(memberId));
             return ref.refresh(memberProvider(memberId).future);
           },
           child: ListView(
@@ -126,6 +144,23 @@ class MemberDetailsScreen extends ConsumerWidget {
               XInfoRow(label: 'Notes', value: m.notes, icon: Iconsax.note),
               const SizedBox(height: XSizes.spaceBtwSections),
 
+              /// Biometric machine (only when the library uses one)
+              XMemberBiometricCard(memberId: m.id, canEdit: library.can(StaffPermission.editMembers)),
+
+              /// Attendance (green = present; tap a day for in / out times)
+              const XSectionHeading(title: 'Attendance', showActionButton: false),
+              const SizedBox(height: XSizes.sm),
+              XAttendanceCalendar(memberId: memberId),
+              const SizedBox(height: XSizes.sm),
+              _AttendancePhone(memberId: memberId, canReset: library.can(StaffPermission.editMembers)),
+              const SizedBox(height: XSizes.spaceBtwSections),
+
+              /// Invoices (one per payment, newest first; kept from the payment time, also for expired members)
+              const XSectionHeading(title: 'Invoices', showActionButton: false),
+              const SizedBox(height: XSizes.sm),
+              _Invoices(memberId: memberId),
+              const SizedBox(height: XSizes.spaceBtwSections),
+
               /// Payments
               if (library.can(StaffPermission.collectFees) ||
                   library.can(StaffPermission.viewInsights) ||
@@ -143,25 +178,6 @@ class MemberDetailsScreen extends ConsumerWidget {
         ),
       ),
     );
-  }
-
-  Future<void> _onMenu(BuildContext context, WidgetRef ref, MemberModel m, String value) async {
-    if (value == 'edit') {
-      context.push(XRoutes.memberEdit(m.id));
-      return;
-    }
-    final ok = await XDialogs.confirm(
-      context,
-      title: 'Delete ${m.fullName}?',
-      message: 'The member moves to the Bin and can be restored within 1 month. Their seat becomes free.',
-    );
-    if (!ok) return;
-    final deleted = await xRun(
-      () => ref.read(memberControllerProvider).deleteMember(m.id),
-      errorTitle: 'Could not delete',
-      success: 'Member moved to the Bin',
-    );
-    if (deleted && context.mounted) context.pop();
   }
 }
 
@@ -203,7 +219,7 @@ class _ShiftCard extends ConsumerWidget {
           final ok = await XDialogs.confirm(
             context,
             title: 'Stop ${a.shift.name} for ${member.fullName}?',
-            message: 'This shift is removed from the member and its seat becomes free. Payments stay in the history.',
+            message: 'The plan of this shift ends now and its seat becomes free. The member and their payments stay.',
             confirmLabel: 'Stop shift',
           );
           if (ok) {
@@ -326,9 +342,19 @@ class _History extends ConsumerWidget {
 
   final String memberId;
 
+  /// The invoice of a payment entry: both are written in the same transaction, so they have the same time.
+  static InvoiceModel? _invoiceOf(MemberEventModel event, List<InvoiceModel> invoices) {
+    if (!const {'payment', 'renewal', 'shift_added'}.contains(event.kind)) return null;
+    for (final invoice in invoices) {
+      if (invoice.invoiceDate.isAtSameMomentAs(event.createdAt)) return invoice;
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final textTheme = Theme.of(context).textTheme;
+    final invoices = ref.watch(memberInvoicesProvider(memberId)).value ?? const <InvoiceModel>[];
     return XAsyncView<List<MemberEventModel>>(
       value: ref.watch(memberHistoryProvider(memberId)),
       builder: (events) => Column(
@@ -364,6 +390,16 @@ class _History extends ConsumerWidget {
                             '${events[i].actorName != null ? ' · by ${events[i].actorName}' : ''}',
                             style: textTheme.labelMedium,
                           ),
+                          if (_invoiceOf(events[i], invoices) case final invoice?)
+                            TextButton.icon(
+                              style: TextButton.styleFrom(
+                                padding: EdgeInsets.zero,
+                                visualDensity: VisualDensity.compact,
+                              ),
+                              onPressed: () => XInvoiceSheets.view(context, invoice),
+                              icon: const Icon(Iconsax.receipt_2, size: 16),
+                              label: const Text('View Invoice'),
+                            ),
                         ],
                       ),
                     ),
@@ -373,6 +409,77 @@ class _History extends ConsumerWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// -- The member's invoices, newest first. A new one shows as soon as a payment is saved.
+class _Invoices extends ConsumerWidget {
+  const _Invoices({required this.memberId});
+
+  final String memberId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return XAsyncView<List<InvoiceModel>>(
+      value: ref.watch(memberInvoicesProvider(memberId)),
+      onRetry: () => ref.invalidate(memberInvoicesProvider(memberId)),
+      builder: (invoices) => Column(
+        children: [
+          if (invoices.isEmpty) const Padding(padding: EdgeInsets.all(XSizes.sm), child: Text('No invoices.')),
+          for (final invoice in invoices) ...[XInvoiceCard(invoice: invoice), const SizedBox(height: XSizes.sm)],
+        ],
+      ),
+    );
+  }
+}
+
+/// -- The phone registered for QR attendance (one per member). A new phone needs a reset here first.
+class _AttendancePhone extends ConsumerWidget {
+  const _AttendancePhone({required this.memberId, required this.canReset});
+
+  final String memberId;
+  final bool canReset;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final device = ref.watch(attendanceDeviceProvider(memberId)).value;
+    final textTheme = Theme.of(context).textTheme;
+    return Row(
+      children: [
+        const Icon(Iconsax.mobile, size: 20),
+        const SizedBox(width: XSizes.sm),
+        Expanded(
+          child: Text(
+            device == null
+                ? 'QR attendance phone: not registered yet (the first scan registers it)'
+                : 'QR attendance phone: ${device.model ?? 'registered'} · since '
+                      '${XHelperFunctions.getFormattedDate(XHelperFunctions.toIndiaTime(device.boundAt))}',
+            style: textTheme.labelMedium,
+          ),
+        ),
+        if (device != null && canReset)
+          TextButton(
+            key: const ValueKey('reset_attendance_phone'),
+            onPressed: () => _reset(context, ref, device),
+            child: const Text('Reset'),
+          ),
+      ],
+    );
+  }
+
+  Future<void> _reset(BuildContext context, WidgetRef ref, AttendanceDevice device) async {
+    final ok = await XDialogs.confirm(
+      context,
+      title: 'Reset the attendance phone?',
+      message: 'The member can then mark QR attendance from a new phone. The old phone stops working.',
+      confirmLabel: 'Reset',
+    );
+    if (!ok) return;
+    await xRun(
+      () => ref.read(attendanceControllerProvider).resetDevice(memberId),
+      errorTitle: 'Could not reset',
+      success: 'Attendance phone reset',
     );
   }
 }

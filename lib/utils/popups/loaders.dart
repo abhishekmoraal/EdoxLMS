@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:iconsax/iconsax.dart';
 
 import '../constants/colors.dart';
+import '../guest/guest.dart';
 
 class XLoaders {
   /// Given to MaterialApp in app.dart so snack bars can be shown from controllers too.
@@ -24,6 +25,8 @@ class XLoaders {
   }
 
   static void _show(String title, String message, Color color, IconData icon) {
+    // Guest mode: the "Create your account" sheet is shown instead of an error.
+    if (message == XGuest.message) return;
     final messenger = messengerKey.currentState;
     if (messenger == null) return;
     messenger

@@ -43,6 +43,9 @@ class XHelperFunctions {
     return DateFormat('d MMM yyyy, h:mm a').format(toIndiaTime(time));
   }
 
+  /// A database timestamp in India time with [format], e.g. 'dd-MM-yyyy' or 'dd MMM yyyy, hh:mm a'.
+  static String formatInIndia(DateTime time, String format) => DateFormat(format).format(toIndiaTime(time));
+
   /// Date in `yyyy-MM-dd` for database columns.
   static String toDbDate(DateTime date) {
     return DateFormat('yyyy-MM-dd', 'en_US').format(date);

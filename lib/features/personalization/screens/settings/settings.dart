@@ -4,18 +4,20 @@ import 'package:go_router/go_router.dart';
 import 'package:iconsax/iconsax.dart';
 
 import '../../../../common/widgets/appbar/appbar.dart';
-import '../../../../common/widgets/buttons/async_button.dart';
 import '../../../../common/widgets/custom_shapes/containers/rounded_container.dart';
 import '../../../../common/widgets/texts/section_heading.dart';
+import '../../../../data/repositories/guest/guest_mode.dart';
 import '../../../../routes/routes.dart';
 import '../../../../utils/constants/colors.dart';
 import '../../../../utils/constants/sizes.dart';
 import '../../../../utils/constants/text_strings.dart';
 import '../../../../utils/helpers/helper_function.dart';
 import '../../../authentication/controllers/auth_controller.dart';
+import '../../../authentication/screens/guest/guest_widgets.dart';
 import '../../../library/controllers/library_controller.dart';
+import '../../../reports/screens/widgets/report_sheet.dart';
 import '../../controllers/theme_controller.dart';
-import 'widgets/export_data.dart';
+import 'widgets/notification_settings_tile.dart';
 import 'widgets/settings_menu_tile.dart';
 
 class SettingsScreen extends ConsumerWidget {
@@ -27,6 +29,7 @@ class SettingsScreen extends ConsumerWidget {
     final library = ref.watch(currentLibraryProvider)!;
     final textTheme = Theme.of(context).textTheme;
     final owner = library.isOwner;
+    final guest = ref.watch(guestModeProvider);
     final until = XHelperFunctions.getFormattedDate(XHelperFunctions.toIndiaTime(library.accessUntil));
 
     return Scaffold(
@@ -56,7 +59,11 @@ class SettingsScreen extends ConsumerWidget {
                         overflow: TextOverflow.ellipsis,
                       ),
                       Text(
-                        library.isTrial ? 'Free trial until $until' : '${library.planName ?? 'Plan'} until $until',
+                        !owner && !library.isReadOnly
+                            ? 'You are staff of this library'
+                            : library.isTrial
+                            ? 'Free trial until $until'
+                            : '${library.planName ?? 'Plan'} until $until',
                         style: textTheme.bodyMedium!.apply(color: Colors.white),
                       ),
                       Text(
@@ -69,6 +76,33 @@ class SettingsScreen extends ConsumerWidget {
               ],
             ),
           ),
+          const SizedBox(height: XSizes.spaceBtwItems),
+
+          /// Guest mode: create an account or sign in
+          if (guest) ...[const XGuestSettingsCard(), const SizedBox(height: XSizes.spaceBtwSections)],
+
+          /// Password
+          if (!guest)
+            XSettingsMenuTile(
+              key: const ValueKey('change_password'),
+              icon: Iconsax.password_check,
+              title: 'Change password',
+              subTitle: 'Your sign-in password (or set one if you use Google)',
+              onTap: () => context.push(XRoutes.changePassword),
+            ),
+
+          /// Switch role (no logout)
+          if (!guest)
+            XSettingsMenuTile(
+              key: const ValueKey('switch_role'),
+              icon: Iconsax.arrow_swap_horizontal,
+              title: 'Switch',
+              subTitle: 'Open another library or Administration, without logging out',
+              onTap: () => context.push(XRoutes.chooseRole),
+            ),
+
+          /// Notifications on this device
+          const XNotificationSettingsTile(),
           const SizedBox(height: XSizes.spaceBtwSections),
 
           /// Library (owner)
@@ -133,14 +167,14 @@ class SettingsScreen extends ConsumerWidget {
           if (owner)
             XSettingsMenuTile(
               icon: Iconsax.document_download,
-              title: 'Export data',
-              subTitle: 'All members, payments, expenses and seats as CSV (Excel)',
-              onTap: () => xRun(() => XExportData.exportLibrary(ref, library), errorTitle: 'Could not export'),
+              title: 'Download Report',
+              subTitle: 'Income, expenses, staff salaries and payments as Excel',
+              onTap: () => XReportSheet.show(context, libraryId: library.id),
             ),
           const SizedBox(height: XSizes.spaceBtwSections),
 
-          /// Sign out
-          if (!library.isReadOnly)
+          /// Sign out (Guest mode has nothing to sign out of)
+          if (!library.isReadOnly && !guest)
             SizedBox(
               width: double.infinity,
               child: OutlinedButton.icon(

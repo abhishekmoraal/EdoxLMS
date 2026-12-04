@@ -12,7 +12,7 @@ use **Riverpod** instead of GetX controllers, and **go_router** instead of `Get.
 ```
 lib/
   main.dart                 # entry point: local storage, Supabase, ProviderScope
-  app.dart                  # App: MaterialApp.router, themes, router, session guard (max 3 devices)
+  app.dart                  # App: MaterialApp.router, themes, router, session guard (device limit)
   navigation_menu.dart      # bottom navigation (side rail on wide screens), read-only banner
   routes/                   # XRoutes (paths) and appRouterProvider (go_router + redirect rules)
   common/
@@ -31,12 +31,18 @@ lib/
     validators/ exceptions/ popups/ local_storage/ logging/ device/
 supabase/
   migrations/               # schema, RLS, functions, cron jobs (applied to the EdoxLibrary project)
-  functions/                # send-whatsapp-otp (auth hook), create-payment-link, razorpay-webhook
+  functions/                # send-whatsapp-otp (auth hook), verify_otp, create_order, verify_payment,
+                            # razorpay-webhook (applies payments), create_web_handoff, redeem_web_handoff,
+                            # cancel_plan_change, signup_email (sign-up without verification), send_push (FCM),
+                            # biometric_adms (eSSL / ZKTeco machines, via tools/adms-relay),
+                            # member_lookup, attendance_scan, member_announcements (EDOX member app, x-edox-api-key)
+  tests/                    # SQL tests: select edox_tests.run_subscription_tests();
 ```
 
-Features: authentication, library (libraries, staff, onboarding, switcher), dashboard (home, notifications),
+Features: authentication (email + password and Google, verify / reset / change password, roles, role picker), app_control (Administration settings: maintenance,
+force update, payment modes, support contact), library (libraries, staff, onboarding, switcher), dashboard (home, notifications),
 members, seats (shifts, seats, lockers), messaging (reminders, announcements), insights, expenses,
-subscription (plans, reactivate), personalization (settings, profile, team, subscription, bin, support),
+subscription (plans, extra seats, upgrades, Razorpay checkout, payment status, web payment page, reactivate), personalization (settings, profile, team, subscription, bin, support),
 administration (platform owner app).
 
 Conventions:
@@ -51,9 +57,61 @@ Conventions:
   The app's `LibraryModel.can()` only hides buttons. Any new write must be protected in SQL too.
 - Every delete asks first, with `XDialogs.confirm`. Money is shown with `XHelperFunctions.formatRupees`.
   Dates and times are India time (`nowInIndia`, `todayInIndia`, `toIndiaTime`).
+- Subscriptions: `library_subscriptions` is the truth (plan, end date, included + extra seats); a trigger copies it
+  to `libraries` (access_until, seat_limit). Prices come only from `price_subscription` on the server; only the
+  Razorpay webhook applies a paid order. The seat limit is a trigger on `seats`.
 - Shifts: 7 fixed types per library (`shifts`), members hold one row per shift in `member_shifts` (seat + own dates).
   The overlap rule lives in `XHelperFunctions.slotsOverlap` / `ShiftRules` and the same SQL in the database;
   keep both in sync.
+- Assets: every path is a field of `XAssets` (`lib/utils/assets/app_assets.dart`); never write `'assets/...'` in a
+  screen (a test checks). Use `XLogo`, `XAssetIcon` and `XAnimation` (Lottie). Files and how to replace them:
+  `assets/README.md`. App icon / splash: `dart run flutter_launcher_icons`, `dart run flutter_native_splash:create`.
+- Sign-in: email + password and Google (Supabase Auth). Every auth link returns to `edoxlibrary://login-callback`
+  (mobile) or the website (web). Administration > Settings > Authentication: `auth_require_email_verification`
+  (off = `signup_email` Edge Function creates confirmed accounts) and `auth_show_google` (off = button hidden and
+  `edox_access_token_hook` refuses OAuth); both reach the app through `get_app_config` (`AppConfig`).
+- Plan dates: `admin_set_plan_dates` (extend or reduce, logged, owner notified); UI `XPlanDatesSheet`.
+- Plan offers: `plan_offers` (offer price per period, start / end, target, notify). Only `price_subscription` applies
+  them (`active_offer_for` + `offer_targets_library`); orders store `offer_id`, `normal_plan_price`, `plan_price`.
+  Admin RPCs `admin_save_offer` / `admin_remove_offer` / `admin_plan_offers` / `admin_offer_report`; library side
+  `library_plan_offers` → `libraryOffersProvider`. Tests: `select edox_tests.run_offer_tests();`.
+- Staff (`library_staff`): matched by email or the linked account (`is_my_staff_row(user_id, email)`), never by
+  phone. `get_my_roles()` links `user_id` on login. Hide what staff lack with `LibraryModel.canSee(permission)`;
+  owner-only routes are blocked in `_staffMayOpen` (app_router.dart). Tests: `select edox_tests.run_staff_tests();`.
+- Seat groups: the seat prefix (`seats.series`, 1–5 letters or digits, matched without case) is a group. Labels are
+  generated: one letter `A12`, longer `Boys-12`. Numbers are unique per group (`seats_group_number_unique`).
+  RPCs `add_seats` (refuses existing numbers: `SEATS_EXIST`), `rename_seat_group`, `delete_seat_group` (seats to the
+  Bin). Flutter rules in `XSeatGroups` (`models/seat_group.dart`), keep them like the SQL. Seats screen = group cards,
+  `SeatGroupScreen` (`/manage/seats/group/:name`) = one group's grid; the chosen shift is `seatShiftFilterProvider`.
+- Members to the Bin: `delete_member` (owner or staff with `delete_members` / `StaffPermission.deleteMembers`) frees
+  seats and locker and remembers them (`member_shifts.deleted_seat_id`, `members.deleted_locker_id`);
+  `restore_member` (owner, within a month) gives them back only if still free. Rows are never hard-deleted.
+  Because of those second foreign keys, any embed must name the key: `lockers!members_locker_id_fkey(...)`,
+  `seats!member_shifts_seat_id_fkey(...)` (otherwise PostgREST refuses the query with PGRST201).
+  Tests: `select edox_tests.run_seat_group_tests();`.
+- Push notifications: FCM only (free Spark plan). `XNotificationGate` (Home, role picker, Administration) shows
+  `XNotificationPrompt` per `NotificationPromptState` (3 days apart, max 3, never after Allow); permission via
+  `notificationPermissionProvider` (permission_handler / browser API); `PushController` saves the token with
+  `register_device_token`, removes it on logout, routes taps (`XPushMessage.target`). Every insert into
+  `notifications` is pushed by the trigger `notifications_push` → Edge Function `send_push` (secret
+  `FIREBASE_SERVICE_ACCOUNT`). `lib/firebase_options.dart` is a placeholder until `flutterfire configure`.
+  Tests use `FakeNotificationPermission` / `FakePushMessaging` (test/helpers). SQL: `select edox_tests.run_push_tests();`.
+- Biometric (eSSL / ZKTeco over ADMS): machines call `tools/adms-relay` (Cloudflare Worker) → Edge Function
+  `biometric_adms` → `biometric_adms_hello/upload/commands/results` (service role only). Members link by
+  `members.biometric_user_id` (auto next ID while a machine is on); `biometric_sync_member` queues
+  `biometric_commands` (add user + saved templates / delete user) from triggers on `member_shifts` and `members`
+  and the hourly `run_biometric_jobs`. Access = latest shift end + `grace_days`. Templates, commands and punches are
+  private tables, not in backups. UI: `XBiometricSetup`, `XMemberBiometricCard`. Tests: `run_biometric_tests()`.
+- Guest mode (signed out = Guest): the app opens on Home with the demo library (`XDemoData`, ids `demo-...`), no
+  login wall. Data repositories use `dataClientProvider`: for guests a `SupabaseClient` whose HTTP layer is
+  `XGuestBackend` (answers reads from the demo data, refuses every write / Edge Function with `GUEST_MODE`; nothing
+  leaves the device). Sign-in and `get_app_config` keep `supabaseClientProvider`. A refusal becomes the "Create your
+  account to do this" sheet (`XGuest`, `XGuestGate`; hooked into `XExceptionHandler.message`). `currentLibraryProvider`
+  opens the demo library only for guests and never for signed-in users; `XGuestReset` rebuilds library data on every
+  switch so demo and real data never mix. Router: guests may open library routes and /plans; after sign in the app
+  returns to `guestReturnProvider`. New library data providers: add them to `XGuestReset.libraryData` and give the
+  demo the rows / RPC answers they read. Tests: `test/guest_mode_test.dart` (use `guestModeProvider.overrideWithValue
+  (false)` for signed-in screens).
 - English only (no translations).
 
 ## Commands
@@ -62,6 +120,8 @@ Conventions:
 - Check: `flutter analyze` and `flutter test`
 - Release builds need `--no-tree-shake-icons` (icon font subsetting fails on the Iconsax font), e.g.
   `flutter build web --no-tree-shake-icons`.
+- Android compiles against SDK 37 (`compileSdk = 37` in android/app/build.gradle.kts), required by
+  flutter_local_notifications / permission_handler; minSdk and targetSdk stay Flutter's defaults.
 - Supabase project: EdoxLibrary (`nfawukwnuirgnpdldmuk`). The URL and publishable key are in
   `utils/constants/api_constants.dart` (the publishable key is safe to ship; RLS protects the data).
   New database changes: add a migration file under `supabase/migrations/` and apply the same SQL to the project.

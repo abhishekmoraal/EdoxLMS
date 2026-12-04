@@ -6,105 +6,152 @@ import 'package:iconsax/iconsax.dart';
 import '../../../../common/widgets/appbar/appbar.dart';
 import '../../../../common/widgets/buttons/async_button.dart';
 import '../../../../common/widgets/custom_shapes/containers/rounded_container.dart';
-import '../../../../common/widgets/form/form_fields.dart';
 import '../../../../common/widgets/loaders/async_view.dart';
+import '../../../../common/widgets/popups/dialogs.dart';
 import '../../../../common/widgets/texts/section_heading.dart';
 import '../../../../routes/routes.dart';
 import '../../../../utils/constants/colors.dart';
-import '../../../../utils/constants/enums.dart';
 import '../../../../utils/constants/sizes.dart';
 import '../../../../utils/helpers/helper_function.dart';
+import '../../../../utils/popups/loaders.dart';
+import '../../../app_control/controllers/app_config_controller.dart';
+import '../../../app_control/models/app_config.dart';
 import '../../../library/controllers/library_controller.dart';
+import '../../../seats/controllers/seat_controller.dart';
+import '../../../subscription/controllers/payment_controller.dart';
 import '../../../subscription/controllers/subscription_controller.dart';
-import '../../../subscription/models/plan_models.dart';
+import '../../../subscription/models/subscription_models.dart';
+import '../../../subscription/screens/extra_seats/extra_seats_sheet.dart';
+import '../../../subscription/screens/widgets/subscription_history.dart';
+import '../../../subscription/screens/widgets/subscription_widgets.dart';
 
-/// -- Settings > Subscription: current plan, expiry, payments and upgrade.
+/// -- Settings > Subscription: plan, seats, end date, a scheduled upgrade (cancellable), Renew / Buy extra seats /
+/// Change plan, and the payment and subscription history.
 class SubscriptionScreen extends ConsumerWidget {
   const SubscriptionScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final library = ref.watch(currentLibraryProvider)!;
-    final payments = ref.watch(platformPaymentsProvider);
+    final config = ref.watch(appConfigProvider).value ?? AppConfig.fallback;
+    final seatsInUse = ref.watch(seatsProvider).value?.length;
+    final scheduled = ref.watch(scheduledChangeProvider).value;
     final textTheme = Theme.of(context).textTheme;
-    final until = XHelperFunctions.toIndiaTime(library.accessUntil);
+    final paymentsOff = config.paymentMode == PaymentMode.off;
 
     return Scaffold(
       appBar: const XAppBar(title: Text('Subscription'), showBackArrow: true),
       body: RefreshIndicator(
-        onRefresh: () {
-          ref.read(libraryControllerProvider).refreshLibraries();
-          return ref.refresh(platformPaymentsProvider.future);
+        onRefresh: () async {
+          ref.read(paymentControllerProvider).refresh();
+          await ref.read(currentSubscriptionProvider.future);
         },
-        child: ListView(
-          padding: const EdgeInsets.all(XSizes.defaultSpace),
-          children: [
-            XRoundedContainer(
-              backgroundColor: XColors.primary.withValues(alpha: 0.12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(Iconsax.crown_1, color: XColors.secondary),
-                      const SizedBox(width: XSizes.sm),
-                      Expanded(
-                        child: Text(
-                          library.isTrial ? 'Free trial' : (library.planName ?? 'Plan'),
-                          style: textTheme.headlineSmall,
+        child: XAsyncView<LibrarySubscriptionModel?>(
+          value: ref.watch(currentSubscriptionProvider),
+          onRetry: () => ref.invalidate(currentSubscriptionProvider),
+          builder: (sub) {
+            if (sub == null) return const Center(child: Text('No subscription found.'));
+            final canBuyExtra = !sub.isTrial && !sub.hasEnded && scheduled == null;
+            return ListView(
+              padding: const EdgeInsets.all(XSizes.defaultSpace),
+              children: [
+                /// Current plan
+                XSubscriptionSummary(
+                  subscription: sub,
+                  planName: library.planName,
+                  seatsInUse: seatsInUse,
+                  graceDays: config.graceDays,
+                  suspended: library.isSuspended,
+                ),
+                const SizedBox(height: XSizes.spaceBtwItems),
+
+                /// Scheduled plan change
+                if (scheduled != null) ...[
+                  XRoundedContainer(
+                    key: const ValueKey('scheduled_change'),
+                    backgroundColor: XColors.info.withValues(alpha: 0.10),
+                    child: Row(
+                      children: [
+                        const Icon(Iconsax.calendar_tick, color: XColors.info),
+                        const SizedBox(width: XSizes.md),
+                        Expanded(
+                          child: Text(
+                            '${scheduled.planName ?? 'New plan'} starts on '
+                            '${XHelperFunctions.formatInIndia(scheduled.effectiveAt, 'dd MMM yyyy')} '
+                            '(${scheduled.months} month${scheduled.months == 1 ? '' : 's'}).',
+                            style: textTheme.titleSmall,
+                          ),
                         ),
-                      ),
-                      XStatusChip(
-                        label: library.isActive ? 'Active' : 'Expired',
-                        color: library.isActive ? XColors.success : XColors.error,
+                        if (library.isOwner)
+                          TextButton(
+                            onPressed: () => xRun(() async {
+                              final ok = await XDialogs.confirm(
+                                context,
+                                title: 'Cancel the plan change?',
+                                message: 'It has not started yet. A paid plan change is refunded in full.',
+                                confirmLabel: 'Cancel plan change',
+                              );
+                              if (!ok) return;
+                              final message = await ref.read(paymentControllerProvider).cancelPlanChange(scheduled.id);
+                              XLoaders.successSnackBar(title: message);
+                            }, errorTitle: 'Could not cancel'),
+                            child: const Text('Cancel'),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: XSizes.spaceBtwItems),
+                ],
+
+                /// Actions (owner only)
+                if (library.isOwner && !library.isSuspended) ...[
+                  if (paymentsOff)
+                    Text(
+                      'Online payments are turned off. Please contact EDOX support to renew or add seats.',
+                      key: const ValueKey('payments_off'),
+                      style: textTheme.titleSmall,
+                    )
+                  else ...[
+                    XAsyncButton(
+                      label: sub.isTrial ? 'Choose a plan' : 'Renew',
+                      icon: Iconsax.crown_1,
+                      onPressed: () async => context.push(XRoutes.plans),
+                    ),
+                    if (canBuyExtra) ...[
+                      const SizedBox(height: XSizes.sm),
+                      XAsyncButton(
+                        label: 'Buy extra seats',
+                        icon: Iconsax.add_square,
+                        outlined: true,
+                        onPressed: () => XExtraSeatsSheet.show(context, ref),
                       ),
                     ],
-                  ),
-                  const SizedBox(height: XSizes.sm),
-                  Text(
-                    'Valid till ${XHelperFunctions.getFormattedDate(until)} (${library.daysLeft} days left)',
-                    style: textTheme.titleMedium,
-                  ),
-                  Text(
-                    library.seatLimit == null ? 'No seat limit' : 'Seat limit: ${library.seatLimit}',
-                    style: textTheme.labelMedium,
-                  ),
+                    if (!sub.isTrial) ...[
+                      const SizedBox(height: XSizes.sm),
+                      XAsyncButton(
+                        label: 'Change plan',
+                        icon: Iconsax.arrow_swap_horizontal,
+                        outlined: true,
+                        onPressed: () async => context.push(XRoutes.plans),
+                      ),
+                    ],
+                  ],
+                  const SizedBox(height: XSizes.spaceBtwSections),
                 ],
-              ),
-            ),
-            const SizedBox(height: XSizes.spaceBtwItems),
-            XAsyncButton(
-              label: library.isTrial ? 'Choose a plan' : 'Renew or upgrade',
-              icon: Iconsax.crown_1,
-              onPressed: () async => context.push(XRoutes.plans),
-            ),
-            const SizedBox(height: XSizes.spaceBtwSections),
 
-            const XSectionHeading(title: 'Payments', showActionButton: false),
-            XAsyncView<List<PlatformPaymentModel>>(
-              value: payments,
-              onRetry: () => ref.invalidate(platformPaymentsProvider),
-              builder: (list) => Column(
-                children: [
-                  if (list.isEmpty) const Padding(padding: EdgeInsets.all(XSizes.sm), child: Text('No payments yet.')),
-                  for (final p in list)
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(
-                        p.status == 'paid' ? Iconsax.tick_circle : Iconsax.clock,
-                        color: p.status == 'paid' ? XColors.success : XColors.darkGrey,
-                      ),
-                      title: Text(
-                        p.source == 'manual'
-                            ? 'Extended by EDOX (${durationLabel(p.months)})'
-                            : '${p.planName ?? 'Plan'} · ${durationLabel(p.months)} · ${XHelperFunctions.formatRupees(p.amount)}',
-                      ),
-                      subtitle: Text('${p.status} · ${XHelperFunctions.formatDateTime(p.createdAt)}'),
-                    ),
+                /// History
+                if (library.isOwner) ...[
+                  const XSectionHeading(title: 'Payments', showActionButton: false),
+                  const SizedBox(height: XSizes.sm),
+                  XPaymentHistory(libraryId: library.id),
+                  const SizedBox(height: XSizes.spaceBtwSections),
+                  const XSectionHeading(title: 'Subscription History', showActionButton: false),
+                  const SizedBox(height: XSizes.sm),
+                  XSubscriptionHistory(libraryId: library.id),
                 ],
-              ),
-            ),
-          ],
+              ],
+            );
+          },
         ),
       ),
     );

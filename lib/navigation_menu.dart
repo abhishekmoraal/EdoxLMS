@@ -3,9 +3,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:iconsax/iconsax.dart';
 
+import 'data/repositories/guest/guest_mode.dart';
+import 'features/app_control/controllers/app_config_controller.dart';
+import 'features/authentication/screens/guest/guest_widgets.dart';
+import 'features/dashboard/screens/notifications/widgets/notification_prompt.dart';
 import 'features/library/controllers/library_controller.dart';
+import 'features/library/models/library_model.dart';
 import 'routes/routes.dart';
 import 'utils/constants/colors.dart';
+import 'utils/constants/enums.dart';
 import 'utils/constants/sizes.dart';
 import 'utils/helpers/helper_function.dart';
 
@@ -35,17 +41,61 @@ class NavigationMenu extends ConsumerWidget {
     (Iconsax.setting_2, Iconsax.setting_25, 'Settings'),
   ];
 
-  void onDestinationSelected(int index) {
-    navigationShell.goBranch(index, initialLocation: index == navigationShell.currentIndex);
+  /// Branch numbers of the tabs this login may see (Insights and Expenses need their permission).
+  static List<int> visibleBranches(LibraryModel? library) => [
+    0,
+    1,
+    if (library == null || library.canSee(StaffPermission.viewInsights)) 2,
+    if (library == null || library.canSee(StaffPermission.manageExpenses)) 3,
+    4,
+  ];
+
+  void onDestinationSelected(List<int> branches, int index) {
+    final branch = branches[index];
+    navigationShell.goBranch(branch, initialLocation: branch == navigationShell.currentIndex);
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context, WidgetRef ref) =>
+      XNotificationGate(trackLibrary: true, child: _screen(context, ref));
+
+  Widget _screen(BuildContext context, WidgetRef ref) {
     final dark = XHelperFunctions.isDarkMode(context);
     final width = XHelperFunctions.screenSize(context).width;
     final backgroundColor = dark ? XColors.darkBackground : XColors.white;
     final indicatorColor = XColors.primary.withValues(alpha: 0.18);
     final library = ref.watch(currentLibraryProvider);
+    final graceDays = ref.watch(appConfigProvider).value?.graceDays ?? 3;
+    final branches = visibleBranches(library);
+    final selected = branches.indexOf(navigationShell.currentIndex).clamp(0, branches.length - 1);
+
+    /// Screen Content (with a banner in the grace period: read-only, pay to continue)
+    final inGrace = library != null && !library.isReadOnly && library.inGrace(graceDays);
+    final Widget shell = inGrace
+        ? Column(
+            children: [
+              MaterialBanner(
+                key: const ValueKey('grace_banner'),
+                backgroundColor: XColors.warning.withValues(alpha: 0.15),
+                leading: const Icon(Iconsax.timer_pause, color: XColors.warning),
+                content: Text(
+                  library.isOwner
+                      ? 'Read-only: ${library.isTrial ? 'the free trial' : 'your plan'} ended on '
+                            '${XHelperFunctions.formatInIndia(library.accessUntil, 'dd MMM')}. Pay by '
+                            '${XHelperFunctions.formatInIndia(library.graceEndsAt(graceDays), 'dd MMM')} to keep '
+                            'using it.'
+                      : 'Read-only for now. Ask the library owner to renew.',
+                ),
+                actions: [
+                  if (library.isOwner)
+                    TextButton(onPressed: () => context.push(XRoutes.subscription), child: const Text('Pay now')),
+                  if (!library.isOwner) const SizedBox.shrink(),
+                ],
+              ),
+              Expanded(child: navigationShell),
+            ],
+          )
+        : navigationShell;
 
     /// Screen Content (with a banner in the Administration read-only view)
     final content = library != null && library.isReadOnly
@@ -68,7 +118,17 @@ class NavigationMenu extends ConsumerWidget {
               Expanded(child: navigationShell),
             ],
           )
-        : navigationShell;
+        : shell;
+
+    /// Screen Content (with the Guest mode banner: "Create your account to start using your library")
+    final page = ref.watch(guestModeProvider)
+        ? Column(
+            children: [
+              const XGuestBanner(),
+              Expanded(child: content),
+            ],
+          )
+        : content;
 
     /// Side Rail (tablets and web)
     if (width >= _railBreakpoint) {
@@ -81,20 +141,20 @@ class NavigationMenu extends ConsumerWidget {
                 extended: extended,
                 backgroundColor: backgroundColor,
                 indicatorColor: indicatorColor,
-                selectedIndex: navigationShell.currentIndex,
-                onDestinationSelected: onDestinationSelected,
+                selectedIndex: selected,
+                onDestinationSelected: (i) => onDestinationSelected(branches, i),
                 labelType: extended ? NavigationRailLabelType.none : NavigationRailLabelType.all,
                 leading: Padding(
                   padding: const EdgeInsets.symmetric(vertical: XSizes.md),
                   child: Icon(Iconsax.book_1, color: XColors.primary, size: extended ? 32 : 28),
                 ),
                 destinations: [
-                  for (final (icon, selectedIcon, label) in _destinations)
+                  for (final (icon, selectedIcon, label) in branches.map((b) => _destinations[b]))
                     NavigationRailDestination(icon: Icon(icon), selectedIcon: Icon(selectedIcon), label: Text(label)),
                 ],
               ),
               const VerticalDivider(width: 1),
-              Expanded(child: content),
+              Expanded(child: page),
             ],
           ),
         ),
@@ -106,18 +166,18 @@ class NavigationMenu extends ConsumerWidget {
       bottomNavigationBar: NavigationBar(
         height: 76,
         elevation: 0,
-        selectedIndex: navigationShell.currentIndex,
-        onDestinationSelected: onDestinationSelected,
+        selectedIndex: selected,
+        onDestinationSelected: (i) => onDestinationSelected(branches, i),
         backgroundColor: backgroundColor,
         indicatorColor: indicatorColor,
         destinations: [
-          for (final (icon, selectedIcon, label) in _destinations)
+          for (final (icon, selectedIcon, label) in branches.map((b) => _destinations[b]))
             NavigationDestination(icon: Icon(icon), selectedIcon: Icon(selectedIcon), label: label),
         ],
       ),
 
       /// Screen Content
-      body: content,
+      body: page,
     );
   }
 }

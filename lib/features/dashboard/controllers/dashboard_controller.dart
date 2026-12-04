@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../data/repositories/guest/guest_mode.dart';
 import '../../../data/repositories/library/library_repository.dart';
 import '../../../data/repositories/notifications/notification_repository.dart';
 import '../../authentication/controllers/auth_controller.dart';
@@ -15,7 +16,7 @@ final dashboardProvider = FutureProvider<DashboardSummary?>((ref) async {
 
 /// -- In-app notifications of the signed-in user.
 final notificationsProvider = FutureProvider<List<NotificationModel>>((ref) async {
-  if (ref.watch(currentUserIdProvider) == null) return const [];
+  if (ref.watch(currentUserIdProvider) == null && !ref.watch(guestModeProvider)) return const [];
   return ref.watch(notificationRepositoryProvider).fetchNotifications();
 });
 

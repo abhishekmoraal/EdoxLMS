@@ -1,6 +1,9 @@
 import '../../../utils/helpers/helper_function.dart';
 
 class ExpenseModel {
+  /// Category of the expenses pay_salary records (note: `Name, paid up to 30 Nov 2026`).
+  static const salaryCategory = 'Staff salary';
+
   const ExpenseModel({
     required this.id,
     required this.category,
@@ -13,6 +16,8 @@ class ExpenseModel {
   final double amount;
   final DateTime spentOn;
   final String? notes;
+
+  bool get isSalary => category == salaryCategory;
 
   factory ExpenseModel.fromJson(Map<String, dynamic> json) {
     return ExpenseModel(
@@ -52,6 +57,14 @@ class SalaryStaffModel {
 
   /// Salary is due when "paid up to" is before today.
   bool get isDue => paidUpTo == null || paidUpTo!.isBefore(XHelperFunctions.todayInIndia());
+
+  /// Days the salary has been due (0 when paid): since "paid up to", or since joining when never paid.
+  int daysDue(DateTime today) {
+    if (!isDue) return 0;
+    final since = paidUpTo ?? joinDate.subtract(const Duration(days: 1));
+    final days = today.difference(since).inDays;
+    return days < 0 ? 0 : days;
+  }
 
   factory SalaryStaffModel.fromJson(Map<String, dynamic> json) {
     return SalaryStaffModel(

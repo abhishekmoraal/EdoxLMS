@@ -2,15 +2,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../features/dashboard/models/dashboard_models.dart';
-import '../../../features/insights/models/insights_summary.dart';
+import '../../../features/insights/models/insights_report.dart';
 import '../../../features/library/models/library_model.dart';
 import '../../../features/library/models/staff_member_model.dart';
 import '../../../utils/constants/enums.dart';
 import '../../../utils/helpers/helper_function.dart';
-import '../supabase_client.dart';
+import '../guest/guest_mode.dart';
 
 final libraryRepositoryProvider = Provider<LibraryRepository>(
-  (ref) => LibraryRepository(ref.watch(supabaseClientProvider)),
+  (ref) => LibraryRepository(ref.watch(dataClientProvider)),
 );
 
 class LibraryRepository {
@@ -47,10 +47,19 @@ class LibraryRepository {
     required String name,
     required String address,
     String? location,
+    double? latitude,
+    double? longitude,
   }) async {
     return await _supabase.rpc(
       'create_library',
-      params: {'p_name': name, 'p_address': address, 'p_location': location, 'p_owner_name': ownerName},
+      params: {
+        'p_name': name,
+        'p_address': address,
+        'p_location': location,
+        'p_owner_name': ownerName,
+        'p_latitude': latitude,
+        'p_longitude': longitude,
+      },
     ) as String;
   }
 
@@ -60,6 +69,8 @@ class LibraryRepository {
     required String address,
     String? location,
     int? reminderDaysBefore,
+    double? latitude,
+    double? longitude,
   }) async {
     await _supabase
         .from('libraries')
@@ -68,6 +79,8 @@ class LibraryRepository {
           'address': address.trim(),
           'location': (location ?? '').trim().isEmpty ? null : location!.trim(),
           'reminder_days_before': ?reminderDaysBefore,
+          'latitude': ?latitude,
+          'longitude': ?longitude,
         })
         .eq('id', libraryId);
   }
@@ -83,18 +96,23 @@ class LibraryRepository {
     return DashboardSummary.fromJson((json as Map).cast<String, dynamic>());
   }
 
-  Future<InsightsSummary> fetchInsights(String libraryId, DateTime day) async {
+  /// Insights of a period compared with the period before, with the records behind every number.
+  Future<InsightsReport> fetchInsights(String libraryId, DateTime from, DateTime to) async {
     final json = await _supabase.rpc(
-      'library_insights',
-      params: {'lib': libraryId, 'p_day': XHelperFunctions.toDbDate(day)},
+      'library_insights_report',
+      params: {'lib': libraryId, 'p_from': XHelperFunctions.toDbDate(from), 'p_to': XHelperFunctions.toDbDate(to)},
     );
-    return InsightsSummary.fromJson((json as Map).cast<String, dynamic>());
+    return InsightsReport.fromJson((json as Map).cast<String, dynamic>());
   }
 
-  /* ---------------------------- Team members (staff logins) ---------------------------------*/
+  /* ---------------------------- Team members (staff, sign in by email) ---------------------------------*/
 
   Future<List<StaffMemberModel>> fetchStaff(String libraryId) async {
-    final rows = await _supabase.from('library_staff').select().eq('library_id', libraryId).order('name');
+    final rows = await _supabase
+        .from('library_staff')
+        .select()
+        .eq('library_id', libraryId)
+        .order('name', ascending: true);
     return rows.map(StaffMemberModel.fromJson).toList();
   }
 
@@ -102,10 +120,11 @@ class LibraryRepository {
     String libraryId, {
     String? id,
     required String name,
+    required String email,
     required String mobile,
     required Set<StaffPermission> permissions,
   }) async {
-    final columns = StaffMemberModel.toColumns(name, mobile, permissions);
+    final columns = StaffMemberModel.toColumns(name, email, mobile, permissions);
     if (id == null) {
       await _supabase.from('library_staff').insert({...columns, 'library_id': libraryId});
     } else {
@@ -115,40 +134,5 @@ class LibraryRepository {
 
   Future<void> deleteStaff(String id) async {
     await _supabase.from('library_staff').delete().eq('id', id);
-  }
-
-  /* ---------------------------- Export ---------------------------------*/
-
-  /// All tables of one library, for the CSV export.
-  Future<Map<String, List<Map<String, dynamic>>>> fetchExportData(String libraryId, {DateTime? from}) async {
-    Future<List<Map<String, dynamic>>> table(String name, String select, {String? dateColumn}) async {
-      var query = _supabase.from(name).select(select).eq('library_id', libraryId);
-      if (from != null && dateColumn != null) query = query.gte(dateColumn, from.toUtc().toIso8601String());
-      return await query;
-    }
-
-    final results = await Future.wait([
-      table(
-        'members',
-        'full_name, mobile, gender, alt_mobile, email, address, notes, created_at, deleted_at, locker:lockers(label), '
-            'member_shifts(start_date, end_date, plan_label, shift:shifts(name), seat:seats(label))',
-      ),
-      table(
-        'payments',
-        'paid_at, kind, amount, method, months, plan_label, period_start, period_end, slot_name, '
-            'seat_label, collected_by_name',
-        dateColumn: 'paid_at',
-      ),
-      table('expenses', 'spent_on, category, amount, notes', dateColumn: 'created_at'),
-      table('seats', 'label, under_maintenance, deleted_at'),
-      table('shifts', 'name, type, start_time, end_time, default_fee, enabled'),
-    ]);
-    return {
-      'members': results[0],
-      'payments': results[1],
-      'expenses': results[2],
-      'seats': results[3],
-      'shifts': results[4],
-    };
   }
 }

@@ -35,7 +35,9 @@ enum StaffPermission {
   assignSeats('assign_seats', 'Assign / unassign seats and shifts', 'can_assign_seats'),
   sendAnnouncements('send_announcements', 'Send announcements and reminders', 'can_send_announcements'),
   manageExpenses('manage_expenses', 'Manage expenses and salaries', 'can_manage_expenses'),
-  viewInsights('view_insights', 'See revenue and insights', 'can_view_insights');
+  viewInsights('view_insights', 'See revenue and insights', 'can_view_insights'),
+  markAttendance('mark_attendance', 'Mark attendance', 'can_mark_attendance'),
+  deleteMembers('delete_members', 'Delete members (move to Bin)', 'can_delete_members');
 
   const StaffPermission(this.value, this.label, this.column);
   final String value;
@@ -73,10 +75,12 @@ enum PaymentMethod {
 
 /// -- Member list filters.
 enum MemberFilter {
-  all('All'),
+  /// Checked in today (QR, manual or biometric). The default.
+  present('Present'),
   active('Active'),
-  expiringSoon('Expiring soon'),
+  all('All'),
   expired('Expired'),
+  expiringSoon('Expiring soon'),
   unassigned('Unassigned');
 
   const MemberFilter(this.label);

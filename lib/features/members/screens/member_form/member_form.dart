@@ -20,12 +20,15 @@ import '../../../seats/controllers/seat_controller.dart';
 import '../../../seats/models/seat_models.dart';
 import '../../../seats/screens/widgets/shift_chips.dart';
 import '../../../seats/screens/widgets/shift_seat_picker.dart';
+import '../../controllers/invoice_controller.dart';
 import '../../controllers/member_controller.dart';
 import '../../models/member_model.dart';
+import '../invoices/widgets/invoice_sheets.dart';
 import '../widgets/plan_fields.dart';
 
 /// -- Add Member (with first payment) or Edit Member (personal details, locker, notes).
-/// Field order follows the spec; only name, mobile and gender are required.
+/// Field order follows the spec; name, mobile, email and gender are required. The email is the member's ID in the EDOX
+/// student app, so it is unique in the library.
 class MemberFormScreen extends ConsumerWidget {
   const MemberFormScreen({super.key, this.memberId});
 
@@ -106,17 +109,20 @@ class _MemberFormState extends ConsumerState<_MemberForm> {
       shifts: [for (final id in _shiftIds) (shiftId: id, seatId: _seatByShift[id])],
     );
     XLoaders.successSnackBar(title: 'Member added');
+    final invoice = await ref.read(invoiceControllerProvider).latestFor(id);
+    if (invoice != null && mounted) await XInvoiceSheets.paymentSuccess(context, invoice);
     if (mounted) context.pushReplacement(XRoutes.member(id));
   }
 
   @override
   Widget build(BuildContext context) {
     final library = ref.watch(currentLibraryProvider)!;
+    ref.watch(membersProvider); // loaded for the duplicate mobile check
     final shifts = ref.watch(shiftsProvider).value ?? const <ShiftModel>[];
     final chosen = shifts.where((s) => _shiftIds.contains(s.id)).toList();
     final feePerMonth = chosen.fold<double>(0, (sum, s) => sum + s.defaultFee);
     final lockers = ref.watch(lockersProvider).value ?? const <LockerModel>[];
-    final lockerHolders = ref.watch(lockerHoldersProvider).value ?? const <String, String>{};
+    final lockerHolders = ref.watch(lockerHoldersProvider).value ?? const <String, LockerHolder>{};
     final freeLockers = lockers
         .where((l) => !lockerHolders.containsKey(l.id) || l.id == widget.member?.lockerId)
         .toList();
@@ -151,7 +157,20 @@ class _MemberFormState extends ConsumerState<_MemberForm> {
                       enabled: canEditDetails,
                       keyboardType: TextInputType.phone,
                       inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(10)],
-                      validator: XValidator.validatePhoneNumber,
+                      autovalidateMode: AutovalidateMode.onUserInteraction,
+                      // A student is name + mobile: two students cannot share a number (also enforced in the database).
+                      validator: (value) {
+                        final error = XValidator.validatePhoneNumber(value);
+                        if (error != null) return error;
+                        final other = MemberModel.withMobile(
+                          ref.read(membersProvider).value ?? const [],
+                          value!.trim(),
+                          exceptId: widget.member?.id,
+                        );
+                        return other == null
+                            ? null
+                            : 'Already used by ${other.fullName}. Two students cannot share a mobile.';
+                      },
                       decoration: const InputDecoration(
                         prefixIcon: Icon(Iconsax.mobile),
                         prefixText: '+91 ',
@@ -191,8 +210,24 @@ class _MemberFormState extends ConsumerState<_MemberForm> {
                       controller: _email,
                       enabled: canEditDetails,
                       keyboardType: TextInputType.emailAddress,
-                      validator: XValidator.validateOptionalEmail,
-                      decoration: const InputDecoration(prefixIcon: Icon(Iconsax.direct_right), labelText: 'Email'),
+                      autocorrect: false,
+                      validator: (value) {
+                        final error = XValidator.validateEmail(value);
+                        if (error != null) return error;
+                        final other = MemberModel.withEmail(
+                          ref.read(membersProvider).value ?? const [],
+                          value!,
+                          exceptId: widget.member?.id,
+                        );
+                        return other == null
+                            ? null
+                            : 'Already used by ${other.fullName}. Each member needs their own email.';
+                      },
+                      decoration: const InputDecoration(
+                        prefixIcon: Icon(Iconsax.direct_right),
+                        labelText: 'Email (Gmail) *',
+                        helperText: 'The member signs in to the EDOX app with this email',
+                      ),
                     ),
                     const SizedBox(height: XSizes.spaceBtwInputFields),
                     TextFormField(

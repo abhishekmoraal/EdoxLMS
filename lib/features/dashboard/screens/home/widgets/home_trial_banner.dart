@@ -23,6 +23,7 @@ class XHomeTrialBanner extends StatelessWidget {
         child: Text('Read-only support view of ${library.name}', style: Theme.of(context).textTheme.titleMedium),
       );
     }
+    if (!library.isOwner) return const SizedBox.shrink(); // staff never see the subscription
     if (!library.isTrial && days > 7) return const SizedBox.shrink();
     final text = library.isTrial
         ? 'Free trial: ${days <= 0 ? 'ends today' : '$days day${days == 1 ? '' : 's'} left'}'

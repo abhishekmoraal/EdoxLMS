@@ -164,12 +164,28 @@ class LockerModel {
   }
 }
 
+/// -- The member who has a locker, and since when.
+class LockerHolder {
+  const LockerHolder({required this.memberId, required this.name, required this.mobile, this.assignedAt});
+
+  final String memberId, name, mobile;
+  final DateTime? assignedAt;
+
+  factory LockerHolder.fromJson(Map<String, dynamic> json) => LockerHolder(
+    memberId: json['id'] as String,
+    name: json['full_name'] as String,
+    mobile: json['mobile'] as String? ?? '',
+    assignedAt: json['locker_assigned_at'] == null ? null : DateTime.parse(json['locker_assigned_at'] as String),
+  );
+}
+
 /// -- One member in one shift, with an optional seat and its own plan dates (a row of member_shifts).
 class SeatAssignment {
   const SeatAssignment({
     required this.id,
     required this.memberId,
     required this.memberName,
+    this.memberMobile,
     required this.shiftId,
     this.seatId,
     required this.startDate,
@@ -177,7 +193,7 @@ class SeatAssignment {
   });
 
   final String id, memberId, memberName, shiftId;
-  final String? seatId;
+  final String? seatId, memberMobile;
   final DateTime startDate, endDate;
 
   /// Occupies the seat today.
@@ -190,6 +206,7 @@ class SeatAssignment {
       id: json['id'] as String,
       memberId: json['member_id'] as String,
       memberName: (json['member'] as Map?)?['full_name'] as String? ?? '',
+      memberMobile: (json['member'] as Map?)?['mobile'] as String?,
       shiftId: json['shift_id'] as String,
       seatId: json['seat_id'] as String?,
       startDate: XHelperFunctions.parseDbDate(json['start_date'])!,

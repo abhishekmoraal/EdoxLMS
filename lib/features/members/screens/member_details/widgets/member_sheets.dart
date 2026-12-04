@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax/iconsax.dart';
@@ -14,8 +16,10 @@ import '../../../../seats/controllers/seat_controller.dart';
 import '../../../../seats/models/seat_models.dart';
 import '../../../../seats/screens/widgets/shift_chips.dart';
 import '../../../../seats/screens/widgets/shift_seat_picker.dart';
+import '../../../controllers/invoice_controller.dart';
 import '../../../controllers/member_controller.dart';
 import '../../../models/member_model.dart';
+import '../../invoices/widgets/invoice_sheets.dart';
 import '../../members/widgets/member_tile.dart';
 import '../../widgets/plan_fields.dart';
 
@@ -81,6 +85,14 @@ class XMemberSheets {
       ),
     );
   }
+}
+
+/// Closes the payment sheet, then shows "Payment Successful" with the invoice of the payment just saved.
+Future<void> _showPaymentSuccess(WidgetRef ref, NavigatorState navigator, String memberId) async {
+  final invoice = await ref.read(invoiceControllerProvider).latestFor(memberId);
+  if (!navigator.mounted) return;
+  navigator.pop();
+  if (invoice != null) unawaited(XInvoiceSheets.paymentSuccess(navigator.context, invoice));
 }
 
 class _RenewForm extends ConsumerStatefulWidget {
@@ -158,6 +170,7 @@ class _RenewFormState extends ConsumerState<_RenewForm> {
                 ? null
                 : () async {
                     if (!_formKey.currentState!.validate()) return;
+                    final navigator = Navigator.of(context);
                     final lost = await ref
                         .read(memberControllerProvider)
                         .renewShifts(widget.member.id, _selected.toList(), _plan.toInput());
@@ -165,7 +178,7 @@ class _RenewFormState extends ConsumerState<_RenewForm> {
                       title: 'Plan renewed',
                       message: lost.isEmpty ? '' : 'Seat was taken meanwhile, now Unassigned: ${lost.join(', ')}',
                     );
-                    if (context.mounted) Navigator.pop(context);
+                    await _showPaymentSuccess(ref, navigator, widget.member.id);
                   },
           ),
         ],
@@ -310,6 +323,7 @@ class _AddShiftFormState extends ConsumerState<_AddShiftForm> {
             onPressed: () async {
               if (!_formKey.currentState!.validate()) return;
               if (_shift.isEmpty) throw 'Choose a shift.';
+              final navigator = Navigator.of(context);
               await ref
                   .read(memberControllerProvider)
                   .addShift(
@@ -319,7 +333,7 @@ class _AddShiftFormState extends ConsumerState<_AddShiftForm> {
                     plan: _plan.toInput(),
                   );
               XLoaders.successSnackBar(title: 'Shift added');
-              if (context.mounted) Navigator.pop(context);
+              await _showPaymentSuccess(ref, navigator, widget.member.id);
             },
           ),
         ],

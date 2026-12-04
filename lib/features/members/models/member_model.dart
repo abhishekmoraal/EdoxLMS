@@ -60,6 +60,7 @@ class MemberModel {
     this.aadhaar,
     this.lockerId,
     this.lockerLabel,
+    this.lockerAssignedAt,
     this.notes,
     this.shifts = const [],
     required this.createdAt,
@@ -70,15 +71,22 @@ class MemberModel {
   final Gender gender;
   final String? altMobile, email, address, aadhaar, notes, lockerId, lockerLabel;
 
+  /// When the current locker was given (stamped by the database).
+  final DateTime? lockerAssignedAt;
+
   /// Sorted by shift start time.
   final List<MemberShiftModel> shifts;
   final DateTime createdAt;
   final DateTime? deletedAt;
 
-  /// Columns to select, with every shift (shift, seat, dates) and the locker.
+  /// Columns to select, with every shift (shift, seat, dates) and the locker. The seat and locker name their foreign key:
+  /// members and member shifts also point to seats / lockers for the Bin (deleted_seat_id, deleted_locker_id), and
+  /// without the name the server refuses the query as ambiguous.
   static const selectColumns =
-      '*, locker:lockers(label), member_shifts(id, shift_id, seat_id, start_date, end_date, plan_label, '
-      'shift:shifts(type, name, start_time, end_time, default_fee, enabled), seat:seats(label))';
+      '*, locker:lockers!members_locker_id_fkey(label), '
+      'member_shifts(id, shift_id, seat_id, start_date, end_date, plan_label, '
+      'shift:shifts(type, name, start_time, end_time, default_fee, enabled), '
+      'seat:seats!member_shifts_seat_id_fkey(label))';
 
   List<MemberShiftModel> get activeShifts => shifts.where((s) => s.isActive).toList();
 
@@ -105,8 +113,10 @@ class MemberModel {
     return shifts.map((s) => '${s.shift.name}${s.seatLabel == null ? ' · no seat' : ' · ${s.seatLabel}'}').join(', ');
   }
 
-  /// Filters work per shift: a member shows if any of their shifts matches.
-  bool matches(MemberFilter filter) => switch (filter) {
+  /// Filters work per shift: a member shows if any of their shifts matches. [present] holds the members who checked
+  /// in today.
+  bool matches(MemberFilter filter, {Set<String> present = const {}}) => switch (filter) {
+    MemberFilter.present => present.contains(id),
     MemberFilter.all => true,
     MemberFilter.active => shifts.any((s) => s.isActive),
     MemberFilter.expiringSoon => shifts.any((s) => s.status == MemberStatus.expiringSoon),
@@ -114,11 +124,30 @@ class MemberModel {
     MemberFilter.unassigned => shifts.any((s) => s.isActive && !s.hasSeat),
   };
 
+  /// The member (not [exceptId]) who already has [mobile], if any. Two students cannot share a mobile number.
+  static MemberModel? withMobile(List<MemberModel> members, String mobile, {String? exceptId}) {
+    for (final m in members) {
+      if (m.mobile == mobile && m.id != exceptId) return m;
+    }
+    return null;
+  }
+
+  /// The member (not [exceptId]) who already has [email] (any case), if any. The email is the member's ID in the EDOX
+  /// student app, so it is unique in the library.
+  static MemberModel? withEmail(List<MemberModel> members, String email, {String? exceptId}) {
+    final wanted = email.trim().toLowerCase();
+    for (final m in members) {
+      if (m.email?.toLowerCase() == wanted && m.id != exceptId) return m;
+    }
+    return null;
+  }
+
   bool matchesSearch(String query) {
     final q = query.trim().toLowerCase();
     if (q.isEmpty) return true;
     return fullName.toLowerCase().contains(q) ||
         mobile.contains(q) ||
+        (email?.contains(q) ?? false) ||
         shifts.any((s) => (s.seatLabel?.toLowerCase().contains(q) ?? false) || s.shift.name.toLowerCase().contains(q));
   }
 
@@ -144,6 +173,9 @@ class MemberModel {
       aadhaar: json['aadhaar'] as String?,
       lockerId: json['locker_id'] as String?,
       lockerLabel: (json['locker'] as Map?)?['label'] as String?,
+      lockerAssignedAt: json['locker_assigned_at'] == null
+          ? null
+          : DateTime.parse(json['locker_assigned_at'] as String),
       notes: json['notes'] as String?,
       shifts: shifts,
       createdAt: DateTime.parse(json['created_at'] as String),
@@ -241,6 +273,11 @@ class MemberEventModel {
       'details_edited' => 'Details edited',
       'deleted' => 'Moved to bin',
       'restored' => 'Restored from bin',
+      'invoice_sent' => 'Invoice sent on WhatsApp',
+      'invoice_shared' => 'Invoice PDF shared',
+      'attendance_manual' =>
+        details['action'] == 'check_out' ? 'Checked out (marked by staff)' : 'Checked in (marked by staff)',
+      'attendance_device_reset' => 'Attendance phone reset',
       _ => kind,
     };
   }

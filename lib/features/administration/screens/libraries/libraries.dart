@@ -11,15 +11,22 @@ import '../../../../routes/routes.dart';
 import '../../../../utils/constants/colors.dart';
 import '../../../../utils/constants/sizes.dart';
 import '../../../../utils/helpers/helper_function.dart';
+import '../../../reports/screens/widgets/report_sheet.dart';
 import '../../controllers/administration_controller.dart';
+import '../../models/admin_control_models.dart';
 import '../../models/admin_models.dart';
 
-Color adminStatusColor(AdminLibraryModel l) =>
-    !l.isActive ? XColors.error : (l.isTrial ? XColors.info : XColors.success);
+Color adminStatusColor(AdminLibraryModel l) {
+  if (l.isSuspended) return XColors.warning;
+  return !l.hasTimeLeft ? XColors.error : (l.isTrial ? XColors.info : XColors.success);
+}
 
-/// -- All libraries with owner name and mobile; tap one for its plan and actions.
+/// -- All libraries with owner name and mobile; tap one for its plan and actions. Opens filtered to [group]
+/// (from the revenue and dashboard numbers).
 class AdminLibrariesScreen extends ConsumerStatefulWidget {
-  const AdminLibrariesScreen({super.key});
+  const AdminLibrariesScreen({super.key, this.group = LibraryGroup.all});
+
+  final LibraryGroup group;
 
   @override
   ConsumerState<AdminLibrariesScreen> createState() => _AdminLibrariesScreenState();
@@ -27,12 +34,13 @@ class AdminLibrariesScreen extends ConsumerStatefulWidget {
 
 class _AdminLibrariesScreenState extends ConsumerState<AdminLibrariesScreen> {
   String _search = '';
-  String _status = 'All';
+  late LibraryGroup _status = widget.group;
 
   @override
   Widget build(BuildContext context) {
     final libraries = ref.watch(adminLibrariesProvider);
     final textTheme = Theme.of(context).textTheme;
+    final narrow = MediaQuery.sizeOf(context).width < 380;
 
     return Scaffold(
       appBar: const XAppBar(title: Text('All libraries'), showBackArrow: true),
@@ -54,11 +62,11 @@ class _AdminLibrariesScreenState extends ConsumerState<AdminLibrariesScreen> {
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: XSizes.defaultSpace, vertical: XSizes.sm),
               children: [
-                for (final status in const ['All', 'On trial', 'Paid', 'Expired'])
+                for (final status in LibraryGroup.values)
                   Padding(
                     padding: const EdgeInsets.only(right: XSizes.sm),
                     child: ChoiceChip(
-                      label: Text(status),
+                      label: Text(status.label),
                       selected: _status == status,
                       onSelected: (_) => setState(() => _status = status),
                     ),
@@ -73,9 +81,7 @@ class _AdminLibrariesScreenState extends ConsumerState<AdminLibrariesScreen> {
                 value: libraries,
                 onRetry: () => ref.invalidate(adminLibrariesProvider),
                 builder: (list) {
-                  final shown = list
-                      .where((l) => l.matchesSearch(_search) && (_status == 'All' || l.statusLabel == _status))
-                      .toList();
+                  final shown = list.where((l) => l.matchesSearch(_search) && _status.matches(l)).toList();
                   if (shown.isEmpty) return const XEmptyState(icon: Iconsax.building_4, title: 'No libraries found');
                   return ListView.separated(
                     padding: const EdgeInsets.all(XSizes.defaultSpace),
@@ -109,7 +115,27 @@ class _AdminLibrariesScreenState extends ConsumerState<AdminLibrariesScreen> {
                                   ],
                                 ),
                               ),
-                              XStatusChip(label: l.statusLabel, color: adminStatusColor(l)),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  XStatusChip(label: l.statusLabel, color: adminStatusColor(l)),
+                                  // Small phones: just the icon, so the library name keeps its room.
+                                  if (narrow)
+                                    IconButton(
+                                      tooltip: 'Download Report',
+                                      onPressed: () =>
+                                          XReportSheet.show(context, libraryId: l.id, administration: true),
+                                      icon: const Icon(Iconsax.document_download, size: 20),
+                                    )
+                                  else
+                                    TextButton.icon(
+                                      onPressed: () =>
+                                          XReportSheet.show(context, libraryId: l.id, administration: true),
+                                      icon: const Icon(Iconsax.document_download, size: 18),
+                                      label: const Text('Download Report'),
+                                    ),
+                                ],
+                              ),
                             ],
                           ),
                         ),

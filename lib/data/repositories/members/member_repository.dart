@@ -4,11 +4,9 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../features/members/models/member_model.dart';
 import '../../../utils/constants/enums.dart';
 import '../../../utils/helpers/helper_function.dart';
-import '../supabase_client.dart';
+import '../guest/guest_mode.dart';
 
-final memberRepositoryProvider = Provider<MemberRepository>(
-  (ref) => MemberRepository(ref.watch(supabaseClientProvider)),
-);
+final memberRepositoryProvider = Provider<MemberRepository>((ref) => MemberRepository(ref.watch(dataClientProvider)));
 
 /// -- Details typed in the Add Member form.
 class MemberInput {
@@ -35,7 +33,7 @@ class MemberInput {
       'mobile': mobile.trim(),
       'gender': gender.value,
       'alt_mobile': clean(altMobile),
-      'email': clean(email),
+      'email': clean(email)?.toLowerCase(),
       'address': clean(address),
       'aadhaar': clean(aadhaar)?.replaceAll(' ', ''),
       'notes': clean(notes),
@@ -76,24 +74,44 @@ class MemberRepository {
         .select(MemberModel.selectColumns)
         .eq('library_id', libraryId)
         .isFilter('deleted_at', null)
-        .order('full_name');
+        .order('full_name', ascending: true);
     return rows.map(MemberModel.fromJson).toList();
   }
 
-  Future<MemberModel> fetchMember(String memberId) async {
-    final row = await _supabase.from('members').select(MemberModel.selectColumns).eq('id', memberId).single();
-    return MemberModel.fromJson(row);
-  }
-
-  /// Members in the bin (deleted in the last month).
+  /// Members in the Bin that can still be restored (deleted in the last month), newest first.
   Future<List<MemberModel>> fetchDeletedMembers(String libraryId) async {
+    final since = DateTime.now().toUtc().subtract(const Duration(days: 30));
     final rows = await _supabase
         .from('members')
         .select(MemberModel.selectColumns)
         .eq('library_id', libraryId)
         .not('deleted_at', 'is', null)
+        .isFilter('personal_data_removed_at', null)
+        .gte('deleted_at', since.toIso8601String())
         .order('deleted_at', ascending: false);
     return rows.map(MemberModel.fromJson).toList();
+  }
+
+  /// Moves a member to the Bin (owner, or staff with "Delete members"): seats and locker are freed.
+  Future<({int seatsFreed, bool lockerFreed})> deleteMember(String memberId) async {
+    final result = await _supabase.rpc('delete_member', params: {'p_member': memberId}) as Map;
+    return (seatsFreed: (result['seats_freed'] as num).toInt(), lockerFreed: result['locker_freed'] == true);
+  }
+
+  /// Restores a member from the Bin; seats and locker come back only if still free.
+  Future<MemberRestoreResult> restoreMember(String memberId) async {
+    final result = await _supabase.rpc('restore_member', params: {'p_member': memberId}) as Map;
+    return MemberRestoreResult(
+      seatsBack: (result['seats_back'] as num).toInt(),
+      seatsTaken: (result['seats_taken'] as num).toInt(),
+      lockerBack: result['locker_back'] == true,
+      lockerTaken: result['locker_taken'] == true,
+    );
+  }
+
+  Future<MemberModel> fetchMember(String memberId) async {
+    final row = await _supabase.from('members').select(MemberModel.selectColumns).eq('id', memberId).single();
+    return MemberModel.fromJson(row);
   }
 
   /// Adds a member with one or more shifts (each with an optional seat) and records the first payment.
@@ -164,15 +182,6 @@ class MemberRepository {
     return (await _supabase.rpc('unassign_expired_seats', params: {'p_library': libraryId}) as num).toInt();
   }
 
-  Future<void> deleteMember(String memberId) async {
-    await _supabase.rpc('delete_member', params: {'p_member': memberId});
-  }
-
-  /// Returns false when the member's old seat was taken meanwhile (restored without a seat).
-  Future<bool> restoreMember(String memberId) async {
-    return await _supabase.rpc('restore_member', params: {'p_member': memberId}) as bool;
-  }
-
   Future<List<PaymentModel>> fetchPayments(String memberId) async {
     final rows = await _supabase.from('payments').select().eq('member_id', memberId).order('paid_at', ascending: false);
     return rows.map(PaymentModel.fromJson).toList();
@@ -185,5 +194,32 @@ class MemberRepository {
         .eq('member_id', memberId)
         .order('created_at', ascending: false);
     return rows.map(MemberEventModel.fromJson).toList();
+  }
+}
+
+/// -- What came back with a restored member.
+class MemberRestoreResult {
+  const MemberRestoreResult({
+    required this.seatsBack,
+    required this.seatsTaken,
+    required this.lockerBack,
+    required this.lockerTaken,
+  });
+
+  final int seatsBack, seatsTaken;
+  final bool lockerBack, lockerTaken;
+
+  /// "Seat and locker given back." / "The seat was taken by someone else, so assign a new one."
+  String get message {
+    final parts = <String>[
+      if (seatsBack > 0) '${seatsBack == 1 ? 'Seat' : '$seatsBack seats'} given back',
+      if (lockerBack) 'locker given back',
+      if (seatsTaken > 0)
+        '${seatsTaken == 1 ? 'the seat was' : '$seatsTaken seats were'} taken meanwhile, assign a new one',
+      if (lockerTaken) 'the locker was taken meanwhile',
+    ];
+    if (parts.isEmpty) return 'Restored.';
+    final text = parts.join(', ');
+    return '${text[0].toUpperCase()}${text.substring(1)}.';
   }
 }

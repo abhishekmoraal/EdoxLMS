@@ -1,10 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../data/repositories/members/member_repository.dart';
+import '../../biometric/controllers/biometric_controller.dart';
 import '../../dashboard/controllers/dashboard_controller.dart';
 import '../../library/controllers/library_controller.dart';
 import '../../seats/controllers/seat_controller.dart';
 import '../models/member_model.dart';
+import 'invoice_controller.dart';
 
 /// -- Members of the open library.
 final membersProvider = FutureProvider<List<MemberModel>>((ref) async {
@@ -25,7 +27,7 @@ final memberHistoryProvider = FutureProvider.family<List<MemberEventModel>, Stri
   (ref, memberId) => ref.watch(memberRepositoryProvider).fetchHistory(memberId),
 );
 
-/// -- Members in the bin.
+/// -- Members in the Bin (restorable for a month).
 final deletedMembersProvider = FutureProvider<List<MemberModel>>((ref) async {
   final libraryId = ref.watch(currentLibraryIdProvider);
   if (libraryId == null) return const [];
@@ -45,7 +47,6 @@ class MemberController {
   /// Everything that shows members, seats or money.
   void _refresh([String? memberId]) {
     _ref.invalidate(membersProvider);
-    _ref.invalidate(deletedMembersProvider);
     _ref.invalidate(assignmentsProvider);
     _ref.invalidate(lockerHoldersProvider);
     _ref.invalidate(dashboardProvider);
@@ -53,6 +54,9 @@ class MemberController {
       _ref.invalidate(memberProvider(memberId));
       _ref.invalidate(memberPaymentsProvider(memberId));
       _ref.invalidate(memberHistoryProvider(memberId));
+      _ref.invalidate(memberInvoicesProvider(memberId));
+      // A payment or renewal moves the member's access on the biometric machine.
+      _ref.invalidate(memberBiometricProvider(memberId));
     }
   }
 
@@ -93,20 +97,26 @@ class MemberController {
     _refresh(memberId);
   }
 
+  /// Moves a member to the Bin. The seat and locker are freed.
+  Future<({int seatsFreed, bool lockerFreed})> deleteMember(String memberId) async {
+    final result = await _repository.deleteMember(memberId);
+    _refresh(memberId);
+    _ref.invalidate(deletedMembersProvider);
+    _ref.invalidate(lockersProvider);
+    return result;
+  }
+
+  Future<MemberRestoreResult> restoreMember(String memberId) async {
+    final result = await _repository.restoreMember(memberId);
+    _refresh(memberId);
+    _ref.invalidate(deletedMembersProvider);
+    _ref.invalidate(lockersProvider);
+    return result;
+  }
+
   Future<int> unassignExpiredSeats() async {
     final count = await _repository.unassignExpiredSeats(_libraryId);
     _refresh();
     return count;
-  }
-
-  Future<void> deleteMember(String memberId) async {
-    await _repository.deleteMember(memberId);
-    _refresh(memberId);
-  }
-
-  Future<bool> restoreMember(String memberId) async {
-    final keptSeat = await _repository.restoreMember(memberId);
-    _refresh(memberId);
-    return keptSeat;
   }
 }

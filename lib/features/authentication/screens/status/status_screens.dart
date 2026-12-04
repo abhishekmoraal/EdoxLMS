@@ -8,15 +8,15 @@ import '../../../../utils/constants/text_strings.dart';
 import '../../../library/controllers/library_controller.dart';
 import '../../controllers/auth_controller.dart';
 
-/// -- Shown while the app finds out which screen to open (libraries, Administration access ...).
+/// -- Shown while the app finds out which screen to open (roles, libraries ...).
 class LoadingScreen extends ConsumerWidget {
   const LoadingScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final libraries = ref.watch(myLibrariesProvider);
-    final admin = ref.watch(isPlatformAdminProvider);
-    final error = libraries.error ?? admin.error;
+    final roles = ref.watch(myRolesProvider);
+    final error = libraries.error ?? roles.error;
 
     return Scaffold(
       body: Center(
@@ -29,7 +29,7 @@ class LoadingScreen extends ConsumerWidget {
                     error: error,
                     onRetry: () {
                       ref.invalidate(myLibrariesProvider);
-                      ref.invalidate(isPlatformAdminProvider);
+                      ref.invalidate(myRolesProvider);
                     },
                   ),
                   TextButton(

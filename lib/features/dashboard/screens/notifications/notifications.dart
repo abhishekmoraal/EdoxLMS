@@ -5,10 +5,12 @@ import 'package:iconsax/iconsax.dart';
 import '../../../../common/widgets/appbar/appbar.dart';
 import '../../../../common/widgets/custom_shapes/containers/rounded_container.dart';
 import '../../../../common/widgets/loaders/async_view.dart';
+import '../../../../data/repositories/guest/guest_mode.dart';
 import '../../../../data/repositories/notifications/notification_repository.dart';
 import '../../../../utils/constants/colors.dart';
 import '../../../../utils/constants/sizes.dart';
 import '../../../../utils/helpers/helper_function.dart';
+import '../../../../utils/logging/logger.dart';
 import '../../controllers/dashboard_controller.dart';
 import '../../models/dashboard_models.dart';
 
@@ -25,12 +27,16 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
   void initState() {
     super.initState();
     // Mark as read after a short look, so unread ones are still highlighted while opening.
+    // Guest mode: the demo notifications stay as they are (nothing is saved).
+    if (ref.read(guestModeProvider)) return;
     Future.delayed(const Duration(seconds: 2), () async {
       if (!mounted) return;
       try {
         await ref.read(notificationRepositoryProvider).markAllRead();
         if (mounted) ref.invalidate(notificationsProvider);
-      } catch (_) {}
+      } catch (e) {
+        XLoggerHelper.warning('Could not mark notifications as read: $e'); // they stay unread; nothing else breaks
+      }
     });
   }
 

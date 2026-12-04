@@ -56,6 +56,7 @@ class AdminLibraryModel {
     this.location,
     this.ownerName,
     this.ownerPhone,
+    this.ownerEmail,
     this.planName,
     required this.isTrial,
     required this.accessUntil,
@@ -63,19 +64,45 @@ class AdminLibraryModel {
     required this.seatCount,
     required this.memberCount,
     required this.createdAt,
+    this.planId,
+    this.suspendedAt,
+    this.suspendedReason,
+    this.adminNote,
+    this.includedSeats,
+    this.extraSeats = 0,
+    this.subscriptionStatus,
+    this.scheduledPlan,
+    this.scheduledAt,
+    this.startsAt,
   });
 
   final String id, name, address;
-  final String? location, ownerName, ownerPhone, planName;
+  final String? location, ownerName, ownerPhone, ownerEmail, planName, planId, suspendedReason, adminNote;
   final bool isTrial;
   final DateTime accessUntil, createdAt;
-  final int? seatLimit;
-  final int seatCount, memberCount;
+  final DateTime? suspendedAt;
+  final int? seatLimit, includedSeats;
+  final int seatCount, memberCount, extraSeats;
 
-  bool get isActive => accessUntil.isAfter(DateTime.now());
+  /// trial, active, grace or expired (from the server).
+  final String? subscriptionStatus, scheduledPlan;
+  final DateTime? scheduledAt, startsAt;
+
+  bool get isSuspended => suspendedAt != null;
+  bool get inGrace => subscriptionStatus == 'grace';
+
+  /// Has time left on the trial or plan (a suspended library may still have time left).
+  bool get hasTimeLeft => accessUntil.isAfter(DateTime.now());
+
+  /// Can be used: time left and not suspended.
+  bool get isActive => hasTimeLeft && !isSuspended;
+
+  /// Ends within 7 days (and is not suspended).
+  bool get isExpiringSoon => isActive && accessUntil.isBefore(DateTime.now().add(const Duration(days: 7)));
 
   String get statusLabel {
-    if (!isActive) return 'Expired';
+    if (isSuspended) return 'Suspended';
+    if (!hasTimeLeft) return inGrace ? 'Grace period' : 'Expired';
     return isTrial ? 'On trial' : 'Paid';
   }
 
@@ -85,6 +112,7 @@ class AdminLibraryModel {
     return name.toLowerCase().contains(q) ||
         (ownerName?.toLowerCase().contains(q) ?? false) ||
         (ownerPhone?.contains(q) ?? false) ||
+        (ownerEmail?.toLowerCase().contains(q) ?? false) ||
         (location?.toLowerCase().contains(q) ?? false);
   }
 
@@ -96,6 +124,7 @@ class AdminLibraryModel {
       location: json['location'] as String?,
       ownerName: json['owner_name'] as String?,
       ownerPhone: json['owner_phone'] as String?,
+      ownerEmail: json['owner_email'] as String?,
       planName: json['plan_name'] as String?,
       isTrial: json['is_trial'] as bool? ?? false,
       accessUntil: DateTime.parse(json['access_until'] as String),
@@ -103,6 +132,16 @@ class AdminLibraryModel {
       seatCount: (json['seat_count'] as num?)?.toInt() ?? 0,
       memberCount: (json['member_count'] as num?)?.toInt() ?? 0,
       createdAt: DateTime.parse(json['created_at'] as String),
+      planId: json['plan_id'] as String?,
+      suspendedAt: json['suspended_at'] == null ? null : DateTime.parse(json['suspended_at'] as String),
+      suspendedReason: json['suspended_reason'] as String?,
+      adminNote: json['admin_note'] as String?,
+      includedSeats: (json['included_seats'] as num?)?.toInt(),
+      extraSeats: (json['extra_seats'] as num?)?.toInt() ?? 0,
+      subscriptionStatus: json['status'] as String?,
+      scheduledPlan: json['scheduled_plan'] as String?,
+      scheduledAt: json['scheduled_at'] == null ? null : DateTime.parse(json['scheduled_at'] as String),
+      startsAt: json['starts_at'] == null ? null : DateTime.parse(json['starts_at'] as String),
     );
   }
 }

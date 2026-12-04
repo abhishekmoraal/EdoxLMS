@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax/iconsax.dart';
 
+import '../../../app_control/screens/widgets/support_contact.dart';
 import '../../../../common/widgets/appbar/appbar.dart';
 import '../../../../common/widgets/buttons/async_button.dart';
 import '../../../../common/widgets/custom_shapes/containers/rounded_container.dart';
@@ -44,6 +45,11 @@ class _SupportScreenState extends ConsumerState<SupportScreen> {
       body: ListView(
         padding: const EdgeInsets.all(XSizes.defaultSpace),
         children: [
+          /// EDOX support contact (set by Administration)
+          const XSectionHeading(title: 'Contact EDOX support', showActionButton: false),
+          const SizedBox(height: XSizes.sm),
+          const XSupportContact(),
+          const SizedBox(height: XSizes.spaceBtwSections),
           TextField(
             controller: _message,
             maxLines: 5,

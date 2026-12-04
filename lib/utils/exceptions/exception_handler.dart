@@ -2,7 +2,13 @@ import 'dart:async';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../guest/guest.dart';
 import '../logging/logger.dart';
+
+/// -- An app error whose message is written for the user (payment refused, OTP blocked ...).
+abstract class XAppException implements Exception {
+  String get message;
+}
 
 /// -- Turns backend errors into a message that is safe and useful to show.
 class XExceptionHandler {
@@ -12,14 +18,30 @@ class XExceptionHandler {
 
   static String message(Object error) {
     XLoggerHelper.warning('Handled error: ${error.runtimeType}');
+    // Guest mode: saving needs an account. The app shows "Create your account to do this" instead of an error.
+    if (XGuest.isGuestError(error)) {
+      XGuest.requestAccount();
+      return XGuest.message;
+    }
     if (_isOffline(error)) return 'No connection. Check your internet and try again.';
+    if (error is XAppException) return error.message;
     if (error is AuthException) return error.message;
     if (error is PostgrestException) {
-      if (error.code == 'P0001') return error.message.replaceFirst('$_seatLimitPrefix: ', ''); // our own functions
-      if (error.code == '23505') return 'This already exists.';
+      // Our own functions: "SEAT_LIMIT_REACHED: ...", "LIBRARY_LIMIT: ...", "PAY_ON_WEB: ..." show the text after the code.
+      if (error.code == 'P0001') return error.message.replaceFirst(RegExp(r'^[A-Z_]+: '), '');
+      if (error.code == '23505') {
+        final text = '${error.message} ${error.details ?? ''}';
+        if (text.contains('members_email_unique')) return 'Another member of this library already uses this email.';
+        if (text.contains('members_mobile_unique')) return 'Another member of this library already uses this mobile.';
+        if (text.contains('library_staff_email_unique')) return 'This email is already a team member of this library.';
+        return 'This already exists.';
+      }
       if (error.code == '23503') return 'This is still in use, so it cannot be removed.';
       if (error.code == '23514') return 'Some details are not valid. Please check the form.';
-      if (error.code == '42501') return 'You do not have permission to do this.';
+      if (error.code == '42501') {
+        final ours = error.message.startsWith('You do not') || error.message.startsWith('Only');
+        return ours ? error.message : 'You do not have permission to do this.';
+      }
       return 'Something went wrong while saving your data. Please try again.';
     }
     if (error is FunctionException) {

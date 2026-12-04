@@ -1,33 +1,26 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../data/repositories/guest/demo_data.dart';
+import '../../../data/repositories/guest/guest_mode.dart';
 import '../../../data/repositories/library/library_repository.dart';
 import '../../../utils/constants/enums.dart';
-import '../../../utils/local_storage/storage_utility.dart';
 import '../../authentication/controllers/auth_controller.dart';
 import '../models/library_model.dart';
 import '../models/staff_member_model.dart';
+import 'onboarding_controller.dart';
+
+export 'onboarding_controller.dart';
 
 /// -- Libraries the signed-in user owns or works at.
 final myLibrariesProvider = FutureProvider<List<LibraryModel>>((ref) async {
   final userId = ref.watch(currentUserIdProvider);
-  if (userId == null || ref.watch(appModeProvider) == LoginRole.administration) return const [];
+  // Guests get the demo library from the guest backend (dataClientProvider).
+  if (userId == null && !ref.watch(guestModeProvider)) return const [];
   return ref.watch(libraryRepositoryProvider).fetchMyLibraries();
 });
 
-/// -- The library picked in the library switcher (remembered on this device).
-final selectedLibraryIdProvider = NotifierProvider<SelectedLibraryController, String?>(SelectedLibraryController.new);
-
-class SelectedLibraryController extends Notifier<String?> {
-  static const _storageKey = 'selected_library_id';
-
-  @override
-  String? build() => ref.watch(localStorageProvider).getString(_storageKey);
-
-  Future<void> select(String libraryId) async {
-    state = libraryId;
-    await ref.read(localStorageProvider).setString(_storageKey, libraryId);
-  }
-}
+/// -- The library of the open role (null in Administration or while the role picker is shown).
+final selectedLibraryIdProvider = Provider<String?>((ref) => ref.watch(resolvedRoleProvider)?.libraryId);
 
 /// -- Administration's read-only view of a library (support). Null when not in use.
 final supportLibraryProvider = NotifierProvider<SupportLibraryController, LibraryModel?>(SupportLibraryController.new);
@@ -45,10 +38,14 @@ class SupportLibraryController extends Notifier<LibraryModel?> {
 final currentLibraryProvider = Provider<LibraryModel?>((ref) {
   final support = ref.watch(supportLibraryProvider);
   if (support != null) return support;
-  final libraries = ref.watch(myLibrariesProvider).value ?? const [];
-  if (libraries.isEmpty) return null;
   final selected = ref.watch(selectedLibraryIdProvider);
-  return libraries.firstWhere((library) => library.id == selected, orElse: () => libraries.first);
+  if (selected == null) return null;
+  final libraries = ref.watch(myLibrariesProvider).value ?? const [];
+  final library = libraries.where((library) => library.id == selected).firstOrNull;
+  // Guest mode opens only the demo library, a signed-in user never: demo and real data never mix (also while the
+  // other mode's list is still loading).
+  if (library != null && XDemoData.isDemoId(library.id) != ref.watch(guestModeProvider)) return null;
+  return library;
 });
 
 /// -- Id of the open library; data providers watch this so they reload when the library changes.
@@ -76,15 +73,27 @@ class LibraryController {
     required String name,
     required String address,
     String? location,
+    double? latitude,
+    double? longitude,
   }) async {
-    final id = await _repository.createLibrary(ownerName: ownerName, name: name, address: address, location: location);
-    await _ref.read(selectedLibraryIdProvider.notifier).select(id);
+    final id = await _repository.createLibrary(
+      ownerName: ownerName,
+      name: name,
+      address: address,
+      location: location,
+      latitude: latitude,
+      longitude: longitude,
+    );
+    // Keep the setup steps open (shifts) until Finish.
+    _ref.read(onboardingProvider.notifier).libraryCreated(id);
+    await _ref.read(activeRoleProvider.notifier).openLibrary(id);
     _ref.invalidate(myLibrariesProvider);
-    await _ref.read(myLibrariesProvider.future);
+    _ref.invalidate(myRolesProvider);
+    await Future.wait([_ref.read(myLibrariesProvider.future), _ref.read(myRolesProvider.future)]);
   }
 
   Future<void> switchLibrary(String libraryId) async {
-    await _ref.read(selectedLibraryIdProvider.notifier).select(libraryId);
+    await _ref.read(activeRoleProvider.notifier).openLibrary(libraryId);
   }
 
   Future<void> updateProfile(
@@ -92,8 +101,17 @@ class LibraryController {
     required String name,
     required String address,
     String? location,
+    double? latitude,
+    double? longitude,
   }) async {
-    await _repository.updateLibrary(libraryId, name: name, address: address, location: location);
+    await _repository.updateLibrary(
+      libraryId,
+      name: name,
+      address: address,
+      location: location,
+      latitude: latitude,
+      longitude: longitude,
+    );
     _ref.invalidate(myLibrariesProvider);
   }
 
@@ -103,16 +121,20 @@ class LibraryController {
   }
 
   /// Reload after a payment or extension.
-  void refreshLibraries() => _ref.invalidate(myLibrariesProvider);
+  void refreshLibraries() {
+    _ref.invalidate(myLibrariesProvider);
+    _ref.invalidate(myRolesProvider);
+  }
 
   Future<void> saveStaff({
     String? id,
     required String name,
+    required String email,
     required String mobile,
     required Set<StaffPermission> permissions,
   }) async {
     final libraryId = _ref.read(currentLibraryIdProvider)!;
-    await _repository.saveStaff(libraryId, id: id, name: name, mobile: mobile, permissions: permissions);
+    await _repository.saveStaff(libraryId, id: id, name: name, email: email, mobile: mobile, permissions: permissions);
     _ref.invalidate(staffProvider);
   }
 

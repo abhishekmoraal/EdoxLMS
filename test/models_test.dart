@@ -1,9 +1,9 @@
+import 'package:edoxlms/utils/constants/enums.dart';
 import 'package:edoxlms/features/dashboard/models/dashboard_models.dart';
 import 'package:edoxlms/features/library/models/library_model.dart';
 import 'package:edoxlms/features/members/models/member_model.dart';
 import 'package:edoxlms/features/members/screens/widgets/plan_fields.dart';
 import 'package:edoxlms/features/subscription/models/plan_models.dart';
-import 'package:edoxlms/utils/constants/enums.dart';
 import 'package:edoxlms/utils/helpers/helper_function.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -82,6 +82,13 @@ void main() {
     });
   });
 
+  test('withMobile finds the student who already has a number (not the one being edited)', () {
+    final asha = member(shifts: [shiftRow('morning', 5)]);
+    expect(MemberModel.withMobile([asha], '9876500001')?.fullName, 'Rahul Sharma');
+    expect(MemberModel.withMobile([asha], '9876500001', exceptId: asha.id), isNull);
+    expect(MemberModel.withMobile([asha], '9000000000'), isNull);
+  });
+
   group('LibraryModel permissions', () {
     LibraryModel library(String role, Map<String, bool> permissions) => LibraryModel.fromJson({
       'id': 'lib',
@@ -158,31 +165,22 @@ void main() {
     expect(summary.recentActivities.single.title, 'Paid ₹500 for 1 month');
   });
 
-  test('SubscriptionPlanModel round-trips prices and slabs', () {
+  test('SubscriptionPlanModel round-trips included seats, prices and the extra-seat fee', () {
     final plan = SubscriptionPlanModel.fromJson({
       'id': 'p1',
       'name': 'Basic',
-      'pricing_type': 'slab',
-      'prices': {},
-      'extra_seat_prices': {},
-      'slabs': [
-        {
-          'min_seats': 1,
-          'max_seats': 100,
-          'prices': {'1': 299, '12': 2999},
-        },
-      ],
+      'prices': {'1': 149, '12': 1499},
+      'included_seats': 50,
+      'allow_extra_seats': true,
+      'extra_seat_fee': 2,
+      'max_extra_seats': null,
       'is_active': true,
       'sort_order': 0,
     });
-    expect(plan.pricingType, PricingType.slab);
-    expect(plan.slabs.single.prices[12], 2999);
-    expect(plan.toJson()['slabs'], [
-      {
-        'min_seats': 1,
-        'max_seats': 100,
-        'prices': {'1': 299.0, '12': 2999.0},
-      },
-    ]);
+    expect(plan.durations, [1, 12]);
+    expect(plan.maxSeats, isNull); // no cap on extra seats
+    expect(plan.summary, '50 seats included · ₹2 per extra seat per month');
+    expect(plan.toJson()['prices'], {'1': 149.0, '12': 1499.0});
+    expect(plan.toJson()['included_seats'], 50);
   });
 }

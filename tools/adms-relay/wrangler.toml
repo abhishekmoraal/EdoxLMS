@@ -1,0 +1,9 @@
+# Cloudflare Worker for eSSL / ZKTeco machines (see worker.js and docs/SETUP.md section 12).
+# Deploy: npx wrangler deploy   (then add the route / custom domain and the two variables in the dashboard)
+name = "edox-adms-relay"
+main = "worker.js"
+compatibility_date = "2025-01-01"
+
+[vars]
+EDOX_FUNCTION_URL = "https://nfawukwnuirgnpdldmuk.supabase.co/functions/v1/biometric_adms"
+# EDOX_ADMS_RELAY_KEY is a secret: npx wrangler secret put EDOX_ADMS_RELAY_KEY

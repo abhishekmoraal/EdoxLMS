@@ -6,10 +6,14 @@ plugins {
 
 android {
     namespace = "com.edox.edoxlms"
-    compileSdk = flutter.compileSdkVersion
+    // 37: flutter_local_notifications, permission_handler and androidx.core 1.19 compile against it. This does not
+    // change which phones can install the app (minSdk) or its runtime behaviour (targetSdk).
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
+        // flutter_local_notifications (notifications shown while the app is open) needs Java 8+ APIs on old phones.
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -46,4 +50,8 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }
