@@ -110,6 +110,14 @@ final inAdministrationProvider = Provider<bool>((ref) => ref.watch(resolvedRoleP
 /// -- True when the signed-in number is in platform_admins.
 final isPlatformAdminProvider = FutureProvider<bool>((ref) async => (await ref.watch(myRolesProvider.future)).isAdmin);
 
+/// -- True when OTPs can be sent (an OTP setting is on and MSG91 is set up): "Forgot password" then resets with an
+/// OTP, otherwise it shows the support contact.
+final otpResetAvailableProvider = FutureProvider.autoDispose<bool>((ref) async {
+  final config = await ref.watch(appConfigProvider.future);
+  if (!config.otpEnabled) return false;
+  return ref.read(authControllerProvider).otpProviderReady();
+});
+
 final authControllerProvider = Provider<AuthController>(AuthController.new);
 
 class AuthController {
@@ -143,7 +151,82 @@ class AuthController {
     if (!opened) throw couldNotOpenGoogle;
   }
 
-  /// -- Email + password login. A wrong login gets a clear reason (no account, not verified, Google only, wrong
+  /// -- Sign in with mobile number + password (and the OTP while Administration asks for one on sign in).
+  Future<void> signInWithMobile(String mobile, String password, {String? otp}) async {
+    final config = _ref.read(appConfigProvider).value ?? AppConfig.fallback;
+    if (config.otpOnSignIn) {
+      await _repository.signInWithMobileOtp(mobile: mobile.trim(), password: password, otp: (otp ?? '').trim());
+      return;
+    }
+    try {
+      await _repository.signInWithMobile(mobile, password);
+    } on AuthException catch (e) {
+      // Administration turned "Require OTP on sign in" on meanwhile: show the OTP field.
+      if (e.message.contains('OTP_REQUIRED')) {
+        _ref.invalidate(appConfigProvider);
+        throw XAuthErrors.otpNeeded;
+      }
+      if (e.code == 'invalid_credentials') {
+        throw await _mobileStatus(mobile) == 'not_found' ? XAuthErrors.mobileNotFound : XAuthErrors.mobileWrongPassword;
+      }
+      throw XAuthErrors.message(e);
+    }
+  }
+
+  Future<String> _mobileStatus(String mobile) async {
+    try {
+      return await _repository.phoneLoginStatus(mobile);
+    } catch (_) {
+      return 'password';
+    }
+  }
+
+  /// -- Sends a 6-digit OTP (signup, signin, reset or migrate). Throws [PhoneAuthRefused] (e.g. WAIT).
+  Future<void> sendOtp(String mobile, String purpose) => _repository.sendOtp(mobile.trim(), purpose);
+
+  /// -- "Create your ID": name, mobile number and password (OTP while Administration asks for one). Signed in after.
+  Future<void> signUpWithMobile({
+    required String name,
+    required String mobile,
+    required String password,
+    String? otp,
+  }) async {
+    final config = _ref.read(appConfigProvider).value ?? AppConfig.fallback;
+    await _repository.signUpWithMobile(
+      name: name.trim(),
+      mobile: mobile.trim(),
+      password: password,
+      otp: config.otpOnSignUp ? otp?.trim() : null,
+    );
+  }
+
+  /// -- "Forgot password" with an OTP: new password saved, then signed in.
+  Future<void> resetPasswordWithOtp({required String mobile, required String otp, required String password}) =>
+      _repository.resetPasswordWithOtp(mobile: mobile.trim(), otp: otp.trim(), password: password);
+
+  /// -- True when OTPs can be sent (MSG91 is set up on the server).
+  Future<bool> otpProviderReady() async {
+    try {
+      return await _repository.otpProviderReady();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// -- An old email / Google account moves to mobile login: mobile number + password (+ OTP while an OTP setting is
+  /// on). All its libraries, roles and data stay.
+  Future<void> moveToMobileLogin({required String mobile, required String password, String? otp}) async {
+    final config = _ref.read(appConfigProvider).value ?? AppConfig.fallback;
+    await _repository.moveToMobileLogin(
+      mobile: mobile.trim(),
+      password: password,
+      otp: config.otpEnabled ? otp?.trim() : null,
+    );
+    _ref.invalidate(myRolesProvider);
+    await _ref.read(myRolesProvider.future);
+  }
+
+  /// -- Email + password login (old accounts). A wrong login gets a clear reason (no account, not verified, Google only, wrong
   /// password). Throws [EmailNotVerifiedException] so the screen can open "Check your email".
   Future<void> signInWithEmail(String email, String password) async {
     try {

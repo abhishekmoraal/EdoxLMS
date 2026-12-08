@@ -34,10 +34,12 @@ begin
     (lib, 'First', now() - interval '20 minutes'),
     (lib, 'Third', now() - interval '1 minute');
 
-  r := pg_temp.mine(public.announcements_since(null), lib);
-  checks := checks + 1; fails := fails || pg_temp.expect(jsonb_array_length(r) = 3
-    and r -> 0 ->> 'message' = 'First' and r -> 2 ->> 'message' = 'Third',
-    'no since: last 30 days only, oldest first');
+  checks := checks + 1; fails := fails || pg_temp.expect(public.announcements_since(null) = '[]'::jsonb,
+    'since is required');
+  r := pg_temp.mine(public.announcements_since(now() - interval '1 year'), lib);
+  checks := checks + 1; fails := fails || pg_temp.expect(jsonb_array_length(r) = 4
+    and r -> 0 ->> 'message' = 'Old (40 days)' and r -> 3 ->> 'message' = 'Third',
+    'everything after since, oldest first');
   checks := checks + 1; fails := fails || pg_temp.expect(r -> 0 ->> 'library_name' = 'Announce Library'
     and (r -> 0 ->> 'library_id')::uuid = lib and r -> 0 ? 'id' and r -> 0 ? 'created_at',
     'each one has id, library_id, library_name, message, created_at');
@@ -45,13 +47,20 @@ begin
   r := pg_temp.mine(public.announcements_since(marker), lib);
   checks := checks + 1; fails := fails || pg_temp.expect(jsonb_array_length(r) = 2 and r -> 0 ->> 'message' = 'Second',
     'since: only newer ones');
-  r := pg_temp.mine(public.announcements_since(now() - interval '1 year'), lib);
-  checks := checks + 1; fails := fails || pg_temp.expect(jsonb_array_length(r) = 3, 'never more than 30 days back');
-  r := public.announcements_since(null, 2);
+  r := public.announcements_since(now() - interval '1 year', 2);
   checks := checks + 1; fails := fails || pg_temp.expect(jsonb_array_length(r) = 2
     and (r -> 0 ->> 'created_at')::timestamptz <= (r -> 1 ->> 'created_at')::timestamptz, 'limit keeps the oldest');
   r := pg_temp.mine(public.announcements_since(now()), lib);
   checks := checks + 1; fails := fails || pg_temp.expect(r = '[]'::jsonb, 'nothing new: empty list');
+
+  -- A suspended library's announcements are skipped.
+  update public.libraries set suspended_at = now(), suspended_reason = 'Test' where id = lib;
+  r := pg_temp.mine(public.announcements_since(now() - interval '1 year'), lib);
+  checks := checks + 1; fails := fails || pg_temp.expect(r = '[]'::jsonb, 'suspended library skipped');
+  update public.libraries set suspended_at = null, suspended_reason = null where id = lib;
+  checks := checks + 1; fails := fails || pg_temp.expect(not exists (select 1 from jsonb_array_elements(
+    public.announcements_since(now() - interval '1 year')) e where e ? 'sent_by' or e ? 'member_id' or e ? 'email'),
+    'no member data in the answer');
 
   perform set_config('role', 'authenticated', true);
   checks := checks + 1; fails := fails || pg_temp.expect(pg_temp.refused('select public.announcements_since(null)'),

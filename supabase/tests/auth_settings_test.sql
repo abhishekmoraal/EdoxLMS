@@ -29,8 +29,8 @@ begin
     (owner_id, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'owner.e@example.com', '{}'),
     (admin_id, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'admin.e@example.com', '{}');
   insert into public.platform_admins (email, name) values ('admin.e@example.com', 'Test admin');
-  insert into public.admin_permissions (email, plans, libraries, payments, settings, announcements, team)
-  values ('admin.e@example.com', false, true, true, true, false, false);
+  insert into public.admin_permissions (admin_id, plans, libraries, payments, settings, announcements, team)
+  select id, false, true, true, true, false, false from public.platform_admins where email = 'admin.e@example.com';
   update public.app_settings set value = 'true' where key = 'auth_require_email_verification';
   update public.app_settings set value = 'false' where key = 'auth_show_google';
 
@@ -118,7 +118,8 @@ begin
   checks := checks + 1; fails := fails || pg_temp.expect(r ->> 'status' in ('grace', 'expired'),
     'an end date in the past ends access');
   execute 'reset role';
-  update public.admin_permissions set payments = false where email = 'admin.e@example.com';
+  update public.admin_permissions ap set payments = false
+    where ap.admin_id = (select id from public.platform_admins where email = 'admin.e@example.com');
   perform pg_temp.as_user(admin_id);
   checks := checks + 1; fails := fails || pg_temp.expect(pg_temp.refused(format(
     'select public.admin_set_plan_dates(%L, current_date, current_date + 5)', lib)), 'needs the Payments permission');

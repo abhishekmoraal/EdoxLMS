@@ -17,6 +17,9 @@ class XAuthErrors {
   XAuthErrors._();
 
   static const wrongPassword = 'Wrong password. Try again, or use "Forgot password?".';
+  static const mobileNotFound = 'No ID with this mobile number. Tap "Create your ID" to sign up.';
+  static const mobileWrongPassword = 'Wrong mobile number or password. Try again, or use "Forgot password?".';
+  static const otpNeeded = 'Sign in now needs an OTP too. Tap "Send OTP" and enter the code.';
   static const notFound = 'No account with this email. Tap "Create your ID" to sign up.';
   static const notVerified = 'Email not verified. Open the link we emailed you, or tap Resend.';
   static const googleOnly =

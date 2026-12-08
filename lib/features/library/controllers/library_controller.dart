@@ -129,12 +129,11 @@ class LibraryController {
   Future<void> saveStaff({
     String? id,
     required String name,
-    required String email,
     required String mobile,
     required Set<StaffPermission> permissions,
   }) async {
     final libraryId = _ref.read(currentLibraryIdProvider)!;
-    await _repository.saveStaff(libraryId, id: id, name: name, email: email, mobile: mobile, permissions: permissions);
+    await _repository.saveStaff(libraryId, id: id, name: name, mobile: mobile, permissions: permissions);
     _ref.invalidate(staffProvider);
   }
 

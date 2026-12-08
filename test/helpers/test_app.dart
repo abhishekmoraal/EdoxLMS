@@ -99,6 +99,64 @@ class FakeAuthenticationRepository extends AuthenticationRepository {
 
   @override
   bool get hasPassword => fakeHasPassword;
+
+  /// Mobile login: recorded in [calls] too. [mobileLoginError] / [mobileStatus] for sign in, [phoneRefusal] for the
+  /// phone_auth Edge Function (its code), [otpReady] for "MSG91 is set up".
+  AuthException? mobileLoginError;
+  String mobileStatus = 'password';
+  String? phoneRefusal;
+  bool otpReady = true;
+
+  void _refuse() {
+    if (phoneRefusal != null) throw PhoneAuthRefused(phoneRefusal!, 'Refused: $phoneRefusal');
+  }
+
+  @override
+  Future<void> signInWithMobile(String mobile, String password) async {
+    calls.add('mobile-login $mobile');
+    if (mobileLoginError != null) throw mobileLoginError!;
+  }
+
+  @override
+  Future<String> phoneLoginStatus(String mobile) async => mobileStatus;
+
+  @override
+  Future<bool> otpProviderReady() async => otpReady;
+
+  @override
+  Future<void> sendOtp(String mobile, String purpose) async {
+    calls.add('otp $mobile $purpose');
+    _refuse();
+  }
+
+  @override
+  Future<void> signUpWithMobile({
+    required String name,
+    required String mobile,
+    required String password,
+    String? otp,
+  }) async {
+    calls.add('mobile-signup $name $mobile${otp == null ? '' : ' otp $otp'}');
+    _refuse();
+  }
+
+  @override
+  Future<void> signInWithMobileOtp({required String mobile, required String password, required String otp}) async {
+    calls.add('mobile-login-otp $mobile $otp');
+    _refuse();
+  }
+
+  @override
+  Future<void> resetPasswordWithOtp({required String mobile, required String otp, required String password}) async {
+    calls.add('reset-otp $mobile $otp');
+    _refuse();
+  }
+
+  @override
+  Future<void> moveToMobileLogin({required String mobile, required String password, String? otp}) async {
+    calls.add('move $mobile${otp == null ? '' : ' otp $otp'}');
+    _refuse();
+  }
 }
 
 /// Overrides every app needs in tests: device storage and Supabase.

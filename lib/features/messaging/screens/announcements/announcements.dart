@@ -12,14 +12,16 @@ import '../../../../utils/constants/enums.dart';
 import '../../../../utils/constants/sizes.dart';
 import '../../../../utils/helpers/helper_function.dart';
 import '../../../../utils/helpers/launcher_helper.dart';
+import '../../../../utils/popups/loaders.dart';
 import '../../../library/controllers/library_controller.dart';
 import '../../../members/controllers/member_controller.dart';
 import '../../../members/models/member_model.dart';
 import '../../../members/screens/members/widgets/member_tile.dart';
 import '../../../personalization/controllers/support_controller.dart';
 
-/// -- Type a message and send it to all members. Free option: WhatsApp opens with the message for each
-/// member and you tap Send (no paid WhatsApp Business API).
+/// -- Type a message and send it to the library's members on the EDOX Member App (saved in `announcements`; the Member
+/// App's server picks it up and notifies them). Optional: also send it on WhatsApp, which opens with the message for
+/// each member and you tap Send (no paid WhatsApp Business API).
 class AnnouncementsScreen extends ConsumerStatefulWidget {
   const AnnouncementsScreen({super.key});
 
@@ -32,7 +34,10 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
   final _sent = <String>{};
   bool _onlyActive = true;
 
-  /// The message being sent (set once "Send to all members" is pressed).
+  /// The message just sent to the Member App (sending the same text twice is not offered).
+  String? _sentToApp;
+
+  /// The message being sent on WhatsApp (set once "Also send on WhatsApp" is pressed).
   String? _sending;
 
   @override
@@ -41,12 +46,24 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
     super.dispose();
   }
 
-  Future<void> _start() async {
+  /// Saves the announcement: the Member App delivers it to the library's members.
+  Future<void> _sendToApp() async {
     final text = _message.text.trim();
     if (text.isEmpty) throw 'Type a message first.';
     final library = ref.read(currentLibraryProvider)!;
     await ref.read(notificationRepositoryProvider).logAnnouncement(library.id, text);
     ref.invalidate(announcementsProvider);
+    setState(() => _sentToApp = text);
+    XLoaders.successSnackBar(
+      title: 'Sent to Member App',
+      message: 'Members using the EDOX app get it as a notification.',
+    );
+  }
+
+  /// WhatsApp, one member at a time (nothing is saved again).
+  Future<void> _startWhatsApp() async {
+    final text = _message.text.trim();
+    if (text.isEmpty) throw 'Type a message first.';
     setState(() {
       _sending = text;
       _sent.clear();
@@ -59,6 +76,8 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
     final members = ref.watch(membersProvider);
     final canSend = library.can(StaffPermission.sendAnnouncements);
     final textTheme = Theme.of(context).textTheme;
+    final typed = _message.text.trim();
+    final alreadySent = typed.isNotEmpty && typed == _sentToApp;
 
     return Scaffold(
       appBar: const XAppBar(title: Text('Announcements'), showBackArrow: true),
@@ -75,26 +94,56 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
               else if (_sending == null) ...[
                 /// Compose
                 TextField(
+                  key: const ValueKey('announcement_message'),
                   controller: _message,
                   maxLines: 5,
                   maxLength: 1000,
+                  onChanged: (_) => setState(() {}),
                   decoration: InputDecoration(
                     labelText: 'Message',
                     hintText: 'e.g. ${library.name} will stay closed on Sunday for maintenance.',
                     alignLabelWithHint: true,
                   ),
                 ),
+                const SizedBox(height: XSizes.sm),
+
+                /// Member App (main)
+                XAsyncButton(
+                  key: const ValueKey('send_member_app'),
+                  label: alreadySent ? 'Sent to Member App' : 'Send to Member App',
+                  icon: alreadySent ? Iconsax.tick_circle : Iconsax.send_2,
+                  onPressed: typed.isEmpty || alreadySent ? null : _sendToApp,
+                ),
+                if (alreadySent) ...[
+                  const SizedBox(height: XSizes.xs),
+                  Row(
+                    children: [
+                      const Icon(Iconsax.tick_circle5, color: XColors.success, size: 18),
+                      const SizedBox(width: XSizes.xs),
+                      Expanded(
+                        child: Text(
+                          'Sent to Member App. Members using the EDOX app get it as a notification.',
+                          style: textTheme.labelMedium,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: XSizes.spaceBtwItems),
+
+                /// WhatsApp (optional)
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   value: _onlyActive,
                   onChanged: (value) => setState(() => _onlyActive = value),
-                  title: const Text('Only members with an active plan'),
+                  title: const Text('WhatsApp: only members with an active plan'),
                 ),
-                const SizedBox(height: XSizes.sm),
                 XAsyncButton(
-                  label: 'Send to all members (${recipients.length})',
-                  icon: Iconsax.send_2,
-                  onPressed: recipients.isEmpty ? null : _start,
+                  key: const ValueKey('send_whatsapp'),
+                  label: 'Also send on WhatsApp (${recipients.length})',
+                  icon: Iconsax.message,
+                  outlined: true,
+                  onPressed: typed.isEmpty || recipients.isEmpty ? null : _startWhatsApp,
                 ),
               ] else ...[
                 /// Sending one by one
@@ -122,14 +171,15 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
                   outlined: true,
                   onPressed: () async => setState(() {
                     _sending = null;
+                    _sentToApp = null;
                     _message.clear();
                   }),
                 ),
               ],
               const SizedBox(height: XSizes.spaceBtwSections),
 
-              /// Earlier announcements
-              const XSectionHeading(title: 'Sent before', showActionButton: false),
+              /// Past announcements (newest first)
+              const XSectionHeading(title: 'Past announcements', showActionButton: false),
               XAsyncView<List<Map<String, dynamic>>>(
                 value: ref.watch(announcementsProvider),
                 builder: (items) => Column(

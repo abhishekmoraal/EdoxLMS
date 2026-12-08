@@ -31,7 +31,7 @@ begin
 
   insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data) values
     (owner_id, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'seat.owner@example.com', '{}'),
-    (staff_id, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'seat.staff@example.com', '{}');
+    (staff_id, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', '919000001003@phone.edoxlms.app', '{}');
 
   perform pg_temp.as_user(owner_id);
   lib := public.create_library('Seat Library', 'Main Road', 'Patna', 'Owner');
@@ -94,7 +94,7 @@ begin
 
   -- Members to the Bin: staff need "Delete members"; the seat and locker are freed.
   execute 'reset role';
-  insert into public.library_staff (library_id, name, phone, email) values (lib, 'Staff', '919000001003', 'seat.staff@example.com');
+  insert into public.library_staff (library_id, name, phone, email) values (lib, 'Staff', '919000001003', null);
   perform pg_temp.as_user(staff_id);
   checks := checks + 1; fails := fails || pg_temp.expect(pg_temp.refused(format('select public.delete_member(%L)', m1),
     'permission'), 'staff without "Delete members" cannot delete');

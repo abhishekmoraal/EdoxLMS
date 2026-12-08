@@ -4,33 +4,59 @@ The app, the database and the server functions are built. They are already deplo
 **EdoxLibrary** (`nfawukwnuirgnpdldmuk`). A few settings can only be made in the dashboards (Supabase, Google Cloud, Razorpay).
 Logo, app icon, Lottie animations and icons: see `assets/README.md`.
 
-## 1. Sign-in: email + password (and Google, hidden for now)
+## 1. Sign-in: mobile number + password
 
-**Sign in** and **Create your ID** use email + password. Email sign-up asks for email, password (8+ characters with
-upper and lower case letters and a number), confirm password and a 10-digit mobile number. **Forgot password?**
-emails a link that opens **Set a new password** (always, whatever the settings below); **Settings > Change
-password** (also in Administration) changes it, or sets a first password for a Google account. The same email with
-Google and with a password is **one account** (same roles). The mobile OTP login is gone.
+**Sign in** = mobile number (+91, 10 digits) + password. **Create your ID** = name, mobile number, password (8+
+characters with upper and lower case letters and a number) and confirm password. Behind the scenes each ID is a
+Supabase email + password account whose email is made up from the number (`91XXXXXXXXXX@phone.edoxlms.app`); it is
+created already confirmed by the `phone_auth` Edge Function, so no email is ever sent. The real number is stored on
+the profile (`profiles.login_mobile`, unique, set only by the database from the login). Email and Google are no
+longer on Sign in or Create your ID (the code is kept).
 
-**Administration > Settings > Authentication** (saved after a confirmation; every change is in the activity log):
+**Administration > Settings > Login** (both default **off**; saved after a confirmation; logged):
 
-- **Require email verification on sign up** (default on). On: Supabase emails a verification link; the user sees
-  "Check your email" (with Resend) and can sign in only after verifying. Off: the `signup_email` Edge Function
-  creates the account already verified on the server (service role, never in the app; at most 5 sign-ups an hour
-  per network address), the app signs in at once and opens library setup. Only new sign-ups are affected.
-- **Show Google Sign-In** (default off). Off: "Continue with Google" is hidden on Sign in and Create your ID (also
-  when the settings cannot be loaded), and the server refuses Google sign-ins (access token hook, step 9). On: the
-  button appears on Android, iOS and web without a new release. The Google code, provider setup and icon are kept.
+- **Require OTP on sign up** — Create your ID shows an OTP field after the mobile number.
+- **Require OTP on sign in** — Sign in needs the password **and** an OTP. The access token hook refuses plain
+  password sign-ins of phone IDs while this is on, so the OTP cannot be skipped.
+
+OTP rules (`phone_auth` + `public.phone_otp_*`): 6 digits, valid 5 minutes, a new one after 30 seconds, at most 5
+an hour per number, 5 wrong attempts and the code is dead. Only an HMAC of the code is stored. A switch can only be
+turned on once OTPs can be sent (the app checks first).
+
+**OTP provider (MSG91, Supabase > Edge Functions > Secrets; never in the app):** `MSG91_AUTHKEY`, and either
+WhatsApp — `MSG91_INTEGRATED_NUMBER`, `MSG91_TEMPLATE_NAME` (OTP = body variable 1), optional
+`MSG91_TEMPLATE_NAMESPACE`, `MSG91_LANGUAGE` (default `en`), `MSG91_TEMPLATE_HAS_BUTTON` (`true` when the template
+has a copy-code button) — or SMS — `MSG91_SMS_TEMPLATE_ID` (an approved OTP template). WhatsApp is used when both
+are set.
+
+**Forgot password?** With an OTP switch on and MSG91 set up: mobile number, OTP, new password (then signed in).
+Otherwise it shows the support WhatsApp / email from Administration > Settings > Support.
+
+**Old email / Google accounts:** Sign in has a small **"Old account? Login with email"** link (email + password, its
+email reset link, and Google while "Show Google Sign-In" is on). After that sign-in the app opens **Move to mobile
+login** before anything else: mobile number (filled from the profile), OTP (while an OTP switch is on) and a new
+password. The same account is kept (same id), so every library, role, payment and log stays; only the login changes.
+An Administration row with that email gets the mobile number too. A number can belong to one ID only.
+
+**With both OTP switches off, numbers are not verified:** anyone can create an ID with a number that is not
+registered yet, and would get the staff or Administration access added for that number. Turn **Require OTP on sign
+up** on once MSG91 is set up.
+
+**Administration > Settings > Authentication** (only for old email accounts now):
+
+- **Require email verification on sign up** — not used by the app any more (email sign-up is gone); kept for older
+  app versions.
+- **Show Google Sign-In** (default off) — shows "Continue with Google" on "Login with email". Off: the server refuses
+  Google sign-ins (access token hook, step 9).
 
 All links (Google, verification, password reset) return to the app through one address:
 `edoxlibrary://login-callback` on Android / iOS (already in AndroidManifest.xml and Info.plist) and the website
 itself on the web.
 
-**Email + password (Supabase dashboard)**
+**Email + password (Supabase dashboard)** — mobile IDs use the Email provider too
 
 1. **Authentication > Sign In / Providers > Email:** keep **Enable Email provider** on and **Confirm email ON**
-   (the Administration switch above decides per sign-up; with Confirm email off, every sign-up would skip
-   verification). Set **Minimum password length** to `8` and **Password requirements** to "Lowercase, uppercase
+   (phone IDs are created already confirmed by `phone_auth`, so this only affects old-style email sign-ups). Set **Minimum password length** to `8` and **Password requirements** to "Lowercase, uppercase
    letters and digits". Keep **Secure email change** on.
 2. **Authentication > URL Configuration:** **Site URL** = your website address (or `http://localhost:8080` while
    testing). **Redirect URLs:** add `edoxlibrary://login-callback`, `http://localhost:8080/**` and your website
@@ -55,7 +81,8 @@ itself on the web.
 8. **Authentication > Sign In / Providers > Google:** turn it on and paste the client ID and client secret.
 9. **Authentication > Hooks > Customize Access Token (JWT) Claims:** enable it, type **Postgres**, schema
    `public`, function `edox_access_token_hook`. This is what refuses Google sign-ins while "Show Google Sign-In" is
-   off (people already signed in stay signed in until their session ends). Password sign-ins are not affected.
+   off (people already signed in stay signed in until their session ends), and plain password sign-ins of phone IDs
+   while "Require OTP on sign in" is on. **Keep it enabled.**
 
 Links must be opened on the **same phone or browser** where they were asked for (secure PKCE links). A verification
 link opened elsewhere still verifies the email; the user then signs in with email and password.
@@ -70,11 +97,13 @@ apart the app asks `public.email_login_status`, which reveals whether an email i
 ## 2. Administration access
 
 After sign-in the app opens the role directly when the account has one role, otherwise it shows the role picker
-(**Enter into Administration**, **<Library> – Admin**, **<Library> – Staff**). The last choice is remembered;
-**Settings > Switch** reopens the picker.
+(**Enter into Administration**, **<Library> – Admin**, **You are staff of <Library>**). The last choice is
+remembered; **Settings > Switch** reopens the picker.
 
-Administration is matched by the Google account's **email**. `abhishekmoraal@gmail.com` is already added with
-every permission. Add others in **Administration > Admin team** (email + permissions).
+Administration (`platform_admins`) is matched by **mobile number** (the ID's login number); rows from before mobile
+login also match by email until that account moves. **+91 96397 32588** is the Administration number, with every
+permission (the old `abhishekmoraal@gmail.com` row got this number). Add others in **Administration > Admin team**
+(mobile number + permissions).
 
 ## 3. Subscription plans
 
@@ -157,15 +186,17 @@ must update before use. Raise `version:` in `pubspec.yaml` with each release.
 `supabase/tests/subscriptions_test.sql` installs `edox_tests.run_subscription_tests()` (a private schema).
 Run `select edox_tests.run_subscription_tests();` in the SQL editor: it always ends with
 "ROLLED BACK. n checks, m failed: …", so nothing it changed is kept.
-`supabase/tests/attendance_test.sql` does the same for Google accounts, Administration by email, member email,
+`supabase/tests/attendance_test.sql` does the same for Google accounts, Administration, optional member email,
 lockers, QR and manual attendance and the permanent library delete: `select edox_tests.run_attendance_tests();`.
-`supabase/tests/staff_test.sql` checks staff sign-in by email and their permissions:
+`supabase/tests/staff_test.sql` checks staff sign-in by mobile number and their permissions:
 `select edox_tests.run_staff_tests();`. `supabase/tests/auth_settings_test.sql` checks the Authentication settings,
 the Google hook, the sign-up limit and plan date changes: `select edox_tests.run_auth_settings_tests();`.
 `supabase/tests/offers_test.sql` checks plan offers (server price, targeting, scheduling, notifications, report):
 `select edox_tests.run_offer_tests();` (it hides real offers inside its own rolled-back run).
 `supabase/tests/seat_groups_test.sql` checks seat groups (prefixes, no duplicate numbers, rename, delete) and moving
 members to the Bin and back: `select edox_tests.run_seat_group_tests();`.
+`supabase/tests/phone_login_test.sql` checks mobile login (profile number, OTP rules, the sign-in OTP hook, moving
+old email accounts, Administration and staff by number, members by mobile): `select edox_tests.run_phone_login_tests();`.
 
 ## Choices made where the spec left room
 
@@ -206,16 +237,15 @@ members to the Bin and back: `select edox_tests.run_seat_group_tests();`.
 - **Present filter:** members who checked in today (QR, manual or biometric), even if they have checked out.
 - **Exports:** CSV files that open in Excel and Google Sheets.
 - **Staff names in member history:** the staff record's name, otherwise the login's mobile number.
-- **Staff (team members):** the owner adds staff in Settings > Team members with name, **email** (their sign-in) and
-  mobile (contact only). The staff member signs in with that email, by Google or email + password; the app shows
-  "You are staff of <Library>" (or opens it directly when it is their only role). Staff added before they signed up
-  get the role on their first sign-in, when the account is linked to the staff row. An email can be staff once per
-  library, and in several libraries. Staff see only the tabs, screens and buttons for their permissions; they never
-  see the subscription, plans, payments to EDOX, the team list, library setup or deletion. The database checks every
-  permission; changes and removal apply on the next request, and the app refreshes them within a minute.
-  Staff rows from the old mobile login have no email: open each in Team members and add the email.
-  **With "Require email verification on sign up" off**, anyone could sign up with a staff member's email and a
-  password and get that staff access. Keep it on while staff use email + password.
+- **Staff (team members):** the owner adds staff in Settings > Team members with name and **mobile number** (their
+  sign-in; no email). The staff member signs in with that number and their own password; the app shows "You are
+  staff of <Library>" (or opens it directly when it is their only role). Staff added before they signed up get the
+  role on their first sign-in, when the account is linked to the staff row. A number can be staff once per library,
+  and in several libraries; changing the number unlinks the old account. Staff see only the tabs, screens and
+  buttons for their permissions; they never see the subscription, plans, payments to EDOX, the team list, library
+  setup or deletion. The database checks every permission; changes and removal apply on the next request, and the
+  app refreshes them within a minute. **With OTP on sign up off**, anyone could create an ID with a staff member's
+  number before they do and get that staff access.
 
 ## Data retention
 
@@ -251,21 +281,34 @@ the same way, and Bin seats are deleted.
 ## 10. QR attendance and the EDOX student app
 
 Manage > Attendance has the tabs **Today** (who is in; manual check-in / out by the owner or staff with
-"Mark attendance", logged in member history), **QR code** (owner: print / download, regenerate, radius 25/50/100 m)
-and **Biometric** (setup only). Set the library's GPS point first (Settings > Library profile).
+"Mark attendance", logged in member history), **QR code** (owner: two QRs, **IN** for the entrance and **OUT** for
+the exit; print / download both as one PDF, regenerate both, radius 25/50/100 m) and **Biometric**. Set the library's GPS point first (Settings > Library profile).
 
 Students scan with the separate EDOX student app. Its **server** calls these Edge Functions with the header
 `x-edox-api-key`:
 
-- `attendance_scan` — body `{qr_code, email, latitude, longitude, accuracy_m, is_mocked, device_id, device_info,
+Members are matched by **mobile number** (unique per library; email is optional now). Every function below takes
+`mobile` (10 digits, `91` / `0` prefixes are accepted) or the older `email`; when both are sent, `mobile` wins.
+
+- `attendance_scan` — body `{qr_code, email | mobile, latitude, longitude, accuracy_m, is_mocked, device_id, device_info,
   timestamp, nonce}`. Refuses mock location, accuracy worse than 100 m, out of range (Haversine on the server),
   old requests (over 2 minutes), replayed nonces, another phone, scans within 1 minute, and expired plans
-  ("Plan expired").
-- `member_lookup` — body `{email}`: the libraries where that email is a member.
+  ("Plan expired"). The IN QR checks in and the OUT QR checks out (the server knows which QR was scanned; the app
+  sends the same request). IN while checked in → `ALREADY_IN`; OUT without checking in → `NOT_CHECKED_IN`. After
+  OUT, IN starts a new visit; OUT also closes a visit that started before midnight (night shifts). The answer
+  includes `action` (`check_in` / `check_out`), `qr` (`in` / `out`) and the member's `mobile`.
+- `member_lookup` — body `{email}` or `{mobile}`: the libraries where that member is (each with `mobile` and
+  `email`, which may be null).
 - `member_announcements` — body `{since}` (ISO time, optional): library announcements after that time, at most 30
   days back, oldest first, at most 500: `{announcements: [{id, library_id, library_name, message, created_at}],
   has_more}`. When `has_more` is true, call again with `since` = the last `created_at`. The member app's server polls
   it (every 5 minutes) and pushes each announcement to that library's members.
+- `member_attendance_history` — body `{email | mobile, library_id?, from?, to?, limit?, before?}`: that member's visits,
+  newest first. `from` / `to` are India dates (default the last 30 days), `limit` 50 (max 100), `before` = the
+  `check_in_at` of the last row shown (paging). Answer `{attendance: [{id, library_id, library_name, date,
+  check_in_at, check_out_at, duration_minutes, status, mobile}], has_more}`; times end in `+05:30`; `check_out_at` and
+  `duration_minutes` stay null until the OUT QR is scanned; `status` is always `present` (LMS stores visits only).
+  Unknown member (or not a member of `library_id`) → 404 `{error: "MEMBER_NOT_FOUND"}`. Read-only.
 
 Add the secret **`EDOX_APP_API_KEY`** (a long random value) in Supabase > Edge Functions > Secrets and give the
 same value to the student app's server. Never put it in a mobile app.

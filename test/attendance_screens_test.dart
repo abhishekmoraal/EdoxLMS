@@ -18,10 +18,12 @@ import 'package:edoxlms/utils/helpers/helper_function.dart';
 import 'package:edoxlms/utils/popups/loaders.dart';
 import 'package:edoxlms/utils/theme/theme.dart';
 import 'package:edoxlms/utils/validators/validation.dart';
+import 'package:edoxlms/features/attendance/screens/widgets/attendance_qr_pdf.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'helpers/test_app.dart';
@@ -98,7 +100,12 @@ class FakeAttendanceRepository extends AttendanceRepository {
   @override
   Future<AttendanceQr> regenerateQr(String libraryId) async {
     calls.add('regenerate $libraryId');
-    return AttendanceQr(code: 'EDOXATT1.new.sig', version: 2, createdAt: DateTime.now());
+    return AttendanceQr(
+      inCode: 'EDOXATT1.newin.sig',
+      outCode: 'EDOXATT1.newout.sig',
+      version: 2,
+      createdAt: DateTime.now(),
+    );
   }
 
   @override
@@ -248,7 +255,14 @@ void main() {
       membersProvider.overrideWith((ref) async => [member('1', 'Asha Verma'), member('2', 'Bina Rai')]),
       attendanceTodayProvider.overrideWith((ref) async => records),
       attendanceQrProvider.overrideWith(
-        (ref) async => qr ?? AttendanceQr(code: 'EDOXATT1.abc.sig', version: 1, createdAt: DateTime(2026, 11, 20)),
+        (ref) async =>
+            qr ??
+            AttendanceQr(
+              inCode: 'EDOXATT1.in.sig',
+              outCode: 'EDOXATT1.out.sig',
+              version: 1,
+              createdAt: DateTime(2026, 11, 20),
+            ),
       ),
     ];
 
@@ -294,11 +308,20 @@ void main() {
       expect(find.text('Check in'), findsNWidgets(2));
     });
 
-    testWidgets('QR: shown with print and download; regenerate warns that the old QR stops working', (tester) async {
+    testWidgets('QR: IN and OUT shown with print and download; regenerate warns that both old QRs stop working', (
+      tester,
+    ) async {
       final repository = await pump(tester, const AttendanceScreen(), extra: data());
       await tester.tap(find.text('QR code'));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('attendance_qr')), findsOneWidget);
+      final inQr = tester.widget<QrImageView>(find.byKey(const ValueKey('attendance_qr_in')));
+      final outQr = tester.widget<QrImageView>(find.byKey(const ValueKey('attendance_qr_out')));
+      expect(find.text('IN'), findsOneWidget);
+      expect(find.text('OUT'), findsOneWidget);
+      expect(find.text('Place at the entrance'), findsOneWidget);
+      expect(find.text('Place at the exit'), findsOneWidget);
+      expect(inQr, isNotNull);
+      expect(outQr, isNotNull);
       expect(find.text('Print'), findsOneWidget);
       expect(find.text('Download'), findsOneWidget);
       expect(find.byKey(const ValueKey('qr_no_location')), findsNothing);
@@ -306,7 +329,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('regenerate_qr')));
       await tester.pump(); // the button spins while the dialog is open
       await tester.pump(const Duration(milliseconds: 400));
-      expect(find.textContaining('Your old QR will become invalid.'), findsOneWidget);
+      expect(find.textContaining('Your old IN and OUT QRs will stop working.'), findsOneWidget);
       await tester.tap(find.widgetWithText(TextButton, 'Regenerate').last);
       await tester.pumpAndSettle();
       expect(repository.calls, ['regenerate lib1']);
@@ -408,5 +431,15 @@ void main() {
         }
       });
     }
+  });
+
+  test('the printable PDF has two pages: IN (entrance) and OUT (exit)', () async {
+    final bytes = await XAttendanceQrPdf.build(
+      libraryName: 'Shiv Library',
+      inCode: 'EDOXATT1.in.sig',
+      outCode: 'EDOXATT1.out.sig',
+      version: 3,
+    );
+    expect(String.fromCharCodes(bytes), contains('/Count 2'));
   });
 }

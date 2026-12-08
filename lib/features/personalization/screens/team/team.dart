@@ -18,9 +18,9 @@ import '../../../../utils/validators/validation.dart';
 import '../../../library/controllers/library_controller.dart';
 import '../../../library/models/staff_member_model.dart';
 
-/// -- Settings > Team members (owner only): staff sign in with their email (Google or email + password) and get only
-/// the chosen permissions. The mobile number is for contact. Permissions are enforced in Supabase (RLS and
-/// functions); changes reach the staff member within a minute, without signing in again.
+/// -- Settings > Team members (owner only): staff are added by mobile number, sign in with that number and a
+/// password, and get only the chosen permissions. Permissions are enforced in Supabase (RLS and functions); changes
+/// reach the staff member within a minute, without signing in again.
 class TeamScreen extends ConsumerWidget {
   const TeamScreen({super.key});
 
@@ -44,9 +44,7 @@ class TeamScreen extends ConsumerWidget {
             return const XEmptyState(
               icon: Iconsax.profile_2user,
               title: 'No team members',
-              subTitle:
-                  'Add staff by their email (Gmail). They sign in with Google or email and see only what you '
-                  'allow.',
+              subTitle: 'Add staff by their mobile number. They sign in with that number and see only what you allow.',
             );
           }
           return ListView.separated(
@@ -70,12 +68,9 @@ class TeamScreen extends ConsumerWidget {
                           children: [
                             Text(s.name, style: textTheme.titleLarge, overflow: TextOverflow.ellipsis),
                             Text(
-                              s.email ?? 'Add their email so they can sign in',
-                              style: textTheme.labelMedium?.copyWith(color: s.email == null ? XColors.warning : null),
-                              overflow: TextOverflow.ellipsis,
+                              s.mobile.isEmpty ? 'Add their mobile number' : XHelperFunctions.formatPhone(s.mobile),
+                              style: textTheme.labelMedium?.copyWith(color: s.mobile.isEmpty ? XColors.warning : null),
                             ),
-                            if (s.mobile.isNotEmpty)
-                              Text(XHelperFunctions.formatPhone(s.mobile), style: textTheme.labelMedium),
                             const SizedBox(height: XSizes.xs),
                             Wrap(
                               spacing: XSizes.xs,
@@ -87,7 +82,7 @@ class TeamScreen extends ConsumerWidget {
                                       : '${s.permissions.length} permission${s.permissions.length == 1 ? '' : 's'}',
                                   color: XColors.primary,
                                 ),
-                                if (s.email != null)
+                                if (s.mobile.isNotEmpty)
                                   XStatusChip(
                                     label: s.hasSignedIn ? 'Signed in' : 'Not signed in yet',
                                     color: s.hasSignedIn ? XColors.success : XColors.grey,
@@ -147,26 +142,24 @@ class _StaffForm extends ConsumerStatefulWidget {
 class _StaffFormState extends ConsumerState<_StaffForm> {
   final _formKey = GlobalKey<FormState>();
   late final _name = TextEditingController(text: widget.staff?.name);
-  late final _email = TextEditingController(text: widget.staff?.email);
   late final _mobile = TextEditingController(text: widget.staff?.mobile);
   late final Set<StaffPermission> _permissions = {...?widget.staff?.permissions};
 
   @override
   void dispose() {
     _name.dispose();
-    _email.dispose();
     _mobile.dispose();
     super.dispose();
   }
 
-  /// The same email can be staff only once in a library (the database checks it too).
-  String? _validateEmail(String? value) {
-    final error = XValidator.validateEmail(value);
+  /// The same mobile number can be staff only once in a library (the database checks it too).
+  String? _validateMobile(String? value) {
+    final error = XValidator.validatePhoneNumber(value);
     if (error != null) return error;
-    final email = value!.trim().toLowerCase();
+    final mobile = value!.trim();
     final others = ref.read(staffProvider).value ?? const <StaffMemberModel>[];
-    final taken = others.any((s) => s.email == email && s.id != widget.staff?.id);
-    return taken ? 'This email is already a team member of this library.' : null;
+    final taken = others.any((s) => s.mobile == mobile && s.id != widget.staff?.id);
+    return taken ? 'This mobile number is already a team member of this library.' : null;
   }
 
   @override
@@ -187,36 +180,22 @@ class _StaffFormState extends ConsumerState<_StaffForm> {
           ),
           const SizedBox(height: XSizes.spaceBtwInputFields),
 
-          /// Email (login)
-          TextFormField(
-            key: const ValueKey('staff_email'),
-            controller: _email,
-            keyboardType: TextInputType.emailAddress,
-            autocorrect: false,
-            validator: _validateEmail,
-            decoration: const InputDecoration(
-              prefixIcon: Icon(Iconsax.direct_right),
-              labelText: 'Email / Gmail (used to sign in)',
-            ),
-          ),
-          const SizedBox(height: XSizes.spaceBtwInputFields),
-
-          /// Mobile (contact only)
+          /// Mobile number (login)
           TextFormField(
             key: const ValueKey('staff_mobile'),
             controller: _mobile,
             keyboardType: TextInputType.phone,
             inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(10)],
-            validator: XValidator.validatePhoneNumber,
+            validator: _validateMobile,
             decoration: const InputDecoration(
               prefixIcon: Icon(Iconsax.mobile),
               prefixText: '+91 ',
-              labelText: 'Mobile number (contact)',
+              labelText: 'Mobile number (used to sign in)',
             ),
           ),
           const SizedBox(height: XSizes.sm),
           Text(
-            'They sign in with this email, using Google or an email and password, and see only what you allow.',
+            'They sign in with this mobile number and their own password, and see only what you allow.',
             style: textTheme.labelMedium,
           ),
           const SizedBox(height: XSizes.spaceBtwItems),
@@ -241,13 +220,7 @@ class _StaffFormState extends ConsumerState<_StaffForm> {
               if (!_formKey.currentState!.validate()) return;
               await ref
                   .read(libraryControllerProvider)
-                  .saveStaff(
-                    id: widget.staff?.id,
-                    name: _name.text,
-                    email: _email.text,
-                    mobile: _mobile.text,
-                    permissions: _permissions,
-                  );
+                  .saveStaff(id: widget.staff?.id, name: _name.text, mobile: _mobile.text, permissions: _permissions);
               XLoaders.successSnackBar(title: 'Team member saved');
               if (context.mounted) Navigator.pop(context);
             },

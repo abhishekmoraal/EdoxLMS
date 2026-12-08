@@ -135,9 +135,9 @@ class AdminAuditEntry {
           text('note'),
         ].whereType<String>().where((t) => t.isNotEmpty).join(' · ');
       case 'admin_permissions_changed':
-        // Admins are Google accounts (email); older entries have a phone number.
+        // Admins sign in with a mobile number; entries from before mobile login have only an email.
         final phone = text('phone');
-        return text('email') ?? (phone == null ? '' : XHelperFunctions.formatPhone(phone));
+        return phone != null ? XHelperFunctions.formatPhone(phone) : text('email') ?? '';
       case 'library_edited':
         final parts = <String>[
           if (d['name'] is List) 'Name: ${(d['name'] as List).join(' → ')}',
@@ -161,7 +161,7 @@ class AdminAuditEntry {
       case 'admin_removed':
         final phone = text('phone');
         return [
-          if (text('email') != null) text('email')! else if (phone != null) XHelperFunctions.formatPhone(phone),
+          if (phone != null) XHelperFunctions.formatPhone(phone) else if (text('email') != null) text('email')!,
           if ((text('name') ?? '').isNotEmpty) text('name'),
         ].whereType<String>().join(' · ');
       case 'library_deleted':
@@ -225,18 +225,29 @@ enum AuditCategory {
   }
 }
 
-/// -- A platform admin (Google account allowed into the Administration app).
+/// -- A platform admin (a mobile number allowed into the Administration app).
 class AdminTeamMember {
   const AdminTeamMember({
-    required this.email,
+    required this.id,
+    this.mobile,
+    this.email,
     this.name,
     required this.createdAt,
     required this.isMe,
     this.permissions = const AdminPermissions(),
   });
 
-  /// The Google account that signs in to Administration.
-  final String email;
+  final String id;
+
+  /// The 10-digit mobile number that signs in to Administration (null for an old email admin who has not moved
+  /// to mobile login yet).
+  final String? mobile;
+
+  /// The email of an admin added before mobile login.
+  final String? email;
+
+  /// "+91 98765 43210" (or the old email).
+  String get login => mobile != null ? XHelperFunctions.formatPhone(mobile!) : email ?? '';
   final String? name;
   final DateTime createdAt;
   final bool isMe;
@@ -244,7 +255,9 @@ class AdminTeamMember {
 
   factory AdminTeamMember.fromJson(Map<String, dynamic> json) {
     return AdminTeamMember(
-      email: json['email'] as String,
+      id: json['id'] as String,
+      mobile: json['mobile'] as String?,
+      email: json['email'] as String?,
       name: json['name'] as String?,
       createdAt: DateTime.parse(json['created_at'] as String),
       isMe: json['is_me'] as bool? ?? false,

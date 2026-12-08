@@ -10,6 +10,7 @@ import '../../../../routes/routes.dart';
 import '../../../app_control/controllers/app_config_controller.dart';
 import '../../../../utils/constants/sizes.dart';
 import '../../../../utils/constants/text_strings.dart';
+import '../../../../utils/validators/validation.dart';
 import '../../controllers/auth_controller.dart';
 import '../../controllers/auth_errors.dart';
 import '../check_email/check_email.dart';
@@ -17,8 +18,8 @@ import 'widgets/auth_fields.dart';
 import 'widgets/google_button.dart';
 import 'widgets/login_header.dart';
 
-/// -- Sign in: email + password, or Google. One login for owners, staff and Administration; after sign-in the app
-/// opens the right role.
+/// -- Sign in: mobile number + password (and an OTP while Administration asks for one). One login for owners, staff
+/// and Administration; after sign-in the app opens the right role. Old email accounts use "Login with email".
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
 
@@ -27,6 +28,112 @@ class LoginScreen extends ConsumerStatefulWidget {
 }
 
 class _LoginScreenState extends ConsumerState<LoginScreen> {
+  /// Variables
+  final _formKey = GlobalKey<FormState>();
+  final _mobile = TextEditingController();
+  final _password = TextEditingController();
+  final _otp = TextEditingController();
+
+  @override
+  void dispose() {
+    for (final c in [_mobile, _password, _otp]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _signIn() async {
+    if (!_formKey.currentState!.validate()) return;
+    await ref.read(authControllerProvider).signInWithMobile(_mobile.text, _password.text, otp: _otp.text);
+  }
+
+  Future<bool> _sendOtp() async {
+    if (XValidator.validatePhoneNumber(_mobile.text) != null) {
+      _formKey.currentState!.validate();
+      return false;
+    }
+    await ref.read(authControllerProvider).sendOtp(_mobile.text, 'signin');
+    return true;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final otp = ref.watch(appConfigProvider).value?.otpOnSignIn ?? false;
+    return XAuthLayout(
+      children: [
+        /// Title and SubTitle
+        const LoginHeader(title: XTexts.signInTitle, subTitle: XTexts.signInSubTitle),
+        const SizedBox(height: XSizes.spaceBtwSections),
+
+        /// Mobile number, OTP (when asked) and password
+        AutofillGroup(
+          child: Form(
+            key: _formKey,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                XMobileField(controller: _mobile),
+                if (otp) ...[
+                  const SizedBox(height: XSizes.spaceBtwInputFields),
+                  XOtpField(controller: _otp, onSend: _sendOtp),
+                ],
+                const SizedBox(height: XSizes.spaceBtwInputFields),
+                XPasswordField(
+                  key: const ValueKey('auth_password'),
+                  controller: _password,
+                  onSubmitted: (_) => xRun(_signIn, errorTitle: 'Could not sign in'),
+                ),
+
+                /// Forgot password
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: () => context.push(XRoutes.forgotPassword),
+                    child: const Text(XTexts.forgotPassword),
+                  ),
+                ),
+                XAsyncButton(
+                  key: const ValueKey('mobile_sign_in'),
+                  label: XTexts.signInTitle,
+                  icon: Iconsax.login,
+                  errorTitle: 'Could not sign in',
+                  onPressed: _signIn,
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: XSizes.spaceBtwItems),
+
+        /// Link to Create your ID
+        XAuthSwitchLink(
+          question: XTexts.noAccount,
+          action: XTexts.signUpButton,
+          onTap: () => context.pushReplacement(XRoutes.signUp),
+        ),
+
+        /// Old email accounts
+        XAuthSwitchLink(
+          key: const ValueKey('old_account_email'),
+          question: XTexts.oldAccount,
+          action: XTexts.loginWithEmail,
+          onTap: () => context.push(XRoutes.emailLogin),
+        ),
+      ],
+    );
+  }
+}
+
+/// -- "Old account? Login with email": the email + password sign-in of IDs made before mobile login (Google too while
+/// Administration shows it). After it, the app asks them to move to mobile login.
+class EmailLoginScreen extends ConsumerStatefulWidget {
+  const EmailLoginScreen({super.key});
+
+  @override
+  ConsumerState<EmailLoginScreen> createState() => _EmailLoginScreenState();
+}
+
+class _EmailLoginScreenState extends ConsumerState<EmailLoginScreen> {
   /// Variables
   final _formKey = GlobalKey<FormState>();
   final _email = TextEditingController();
@@ -55,7 +162,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     return XAuthLayout(
       children: [
         /// Title and SubTitle
-        const LoginHeader(title: XTexts.signInTitle, subTitle: XTexts.signInSubTitle),
+        const LoginHeader(title: XTexts.emailSignInTitle, subTitle: XTexts.emailSignInSubTitle),
         const SizedBox(height: XSizes.spaceBtwSections),
 
         /// Email and password
@@ -73,11 +180,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   onSubmitted: (_) => xRun(_signIn, errorTitle: 'Could not sign in'),
                 ),
 
-                /// Forgot password
+                /// Forgot password (email link)
                 Align(
                   alignment: Alignment.centerRight,
                   child: TextButton(
-                    onPressed: () => context.push(XRoutes.forgotPassword),
+                    onPressed: () => context.push(XRoutes.emailForgotPassword),
                     child: const Text(XTexts.forgotPassword),
                   ),
                 ),
@@ -93,19 +200,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           ),
         ),
 
-        /// Google (only when Administration shows it; hidden while the settings load or cannot be loaded)
+        /// Google (old Google accounts; only when Administration shows it)
         if (ref.watch(appConfigProvider).value?.showGoogleSignIn ?? false) ...[
           const XOrDivider(),
           const XGoogleButton(),
         ],
-        const SizedBox(height: XSizes.spaceBtwItems),
-
-        /// Link to Create your ID
-        XAuthSwitchLink(
-          question: XTexts.noAccount,
-          action: XTexts.signUpButton,
-          onTap: () => context.pushReplacement(XRoutes.signUp),
-        ),
       ],
     );
   }

@@ -27,8 +27,8 @@ import '../invoices/widgets/invoice_sheets.dart';
 import '../widgets/plan_fields.dart';
 
 /// -- Add Member (with first payment) or Edit Member (personal details, locker, notes).
-/// Field order follows the spec; name, mobile, email and gender are required. The email is the member's ID in the EDOX
-/// student app, so it is unique in the library.
+/// Field order follows the spec; name, mobile and gender are required. The mobile number is the member's ID in the EDOX
+/// Member App, so it is unique in the library; the email is optional (also unique when given).
 class MemberFormScreen extends ConsumerWidget {
   const MemberFormScreen({super.key, this.memberId});
 
@@ -212,8 +212,8 @@ class _MemberFormState extends ConsumerState<_MemberForm> {
                       keyboardType: TextInputType.emailAddress,
                       autocorrect: false,
                       validator: (value) {
-                        final error = XValidator.validateEmail(value);
-                        if (error != null) return error;
+                        final error = XValidator.validateOptionalEmail(value);
+                        if (error != null || (value ?? '').trim().isEmpty) return error;
                         final other = MemberModel.withEmail(
                           ref.read(membersProvider).value ?? const [],
                           value!,
@@ -225,8 +225,7 @@ class _MemberFormState extends ConsumerState<_MemberForm> {
                       },
                       decoration: const InputDecoration(
                         prefixIcon: Icon(Iconsax.direct_right),
-                        labelText: 'Email (Gmail) *',
-                        helperText: 'The member signs in to the EDOX app with this email',
+                        labelText: 'Email (Gmail)',
                       ),
                     ),
                     const SizedBox(height: XSizes.spaceBtwInputFields),

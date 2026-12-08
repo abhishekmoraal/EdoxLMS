@@ -75,7 +75,9 @@ class UserRoles {
     this.owned = const [],
     this.staff = const [],
     this.needsMobile = false,
+    this.needsPhoneLogin = false,
     this.email,
+    this.mobile,
   });
 
   final bool isAdmin;
@@ -83,8 +85,15 @@ class UserRoles {
   /// A new account has not added its mobile number yet ("Create your ID").
   final bool needsMobile;
 
-  /// The Google account's email.
+  /// An old email / Google account that has not moved to phone login yet: it adds a mobile number and a password
+  /// first ("Move to mobile login").
+  final bool needsPhoneLogin;
+
+  /// The email of an old email / Google account (null for phone accounts).
   final String? email;
+
+  /// The 10-digit mobile number the account signs in with (or the profile's mobile for old accounts).
+  final String? mobile;
   final AdminPermissions permissions;
   final List<RoleLibrary> owned, staff;
 
@@ -113,7 +122,9 @@ class UserRoles {
       owned: list('owned'),
       staff: list('staff'),
       needsMobile: json['needs_mobile'] == true,
+      needsPhoneLogin: json['needs_phone_login'] == true,
       email: json['email'] as String?,
+      mobile: json['mobile'] as String?,
     );
   }
 }

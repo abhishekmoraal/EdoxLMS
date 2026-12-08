@@ -4,14 +4,17 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../features/authentication/models/user_roles.dart';
 import '../../../utils/constants/api_constants.dart';
+import '../../../utils/exceptions/exception_handler.dart';
 import '../supabase_client.dart';
 
 final authenticationRepositoryProvider = Provider<AuthenticationRepository>(
   (ref) => AuthenticationRepository(ref.watch(supabaseClientProvider)),
 );
 
-/// -- Login with Google (Supabase Auth, Google provider) for owners, staff and Administration. New accounts add their
-/// mobile number once (public.save_my_profile).
+/// -- Login with mobile number + password for owners, staff and Administration. Accounts are Supabase email +
+/// password accounts with a made-up email (91XXXXXXXXXX@phone.edoxlms.app), created already confirmed by the
+/// phone_auth Edge Function, which also sends and checks OTPs. Old email / Google accounts still sign in with email
+/// (the "Old account?" link) and then move to mobile login.
 class AuthenticationRepository {
   AuthenticationRepository(this._supabase);
 
@@ -33,6 +36,78 @@ class AuthenticationRepository {
       authScreenLaunchMode: kIsWeb ? LaunchMode.platformDefault : LaunchMode.externalApplication,
       queryParams: const {'prompt': 'select_account'},
     );
+  }
+
+  /// The made-up email a mobile number signs in with.
+  static String phoneLoginEmail(String mobile) => '91${mobile.trim()}@phone.edoxlms.app';
+
+  /// Mobile number + password login (while Administration does not ask for an OTP on sign in). Throws
+  /// [AuthException] (`invalid_credentials`).
+  Future<void> signInWithMobile(String mobile, String password) async {
+    await _supabase.auth.signInWithPassword(email: phoneLoginEmail(mobile), password: password);
+  }
+
+  /// "not_found" or "password": whether a mobile number has an ID (public.phone_login_status).
+  Future<String> phoneLoginStatus(String mobile) async {
+    return await _supabase.rpc('phone_login_status', params: {'p_mobile': mobile.trim()}) as String;
+  }
+
+  /// Calls the phone_auth Edge Function. Throws [PhoneAuthRefused] with the server's code and message.
+  Future<Map<String, dynamic>> _phoneAuth(String action, Map<String, dynamic> body) async {
+    try {
+      final response = await _supabase.functions.invoke('phone_auth', body: {'action': action, ...body});
+      return (response.data as Map?)?.cast<String, dynamic>() ?? const {};
+    } on FunctionException catch (e) {
+      final details = e.details is Map ? (e.details as Map) : const {};
+      throw PhoneAuthRefused(
+        details['code'] as String? ?? 'ERROR',
+        details['error'] as String? ?? 'Something went wrong. Please try again.',
+        waitSeconds: (details['wait_seconds'] as num?)?.toInt(),
+      );
+    }
+  }
+
+  /// Signs in with the session phone_auth returns (after sign up, OTP sign in or an OTP password reset).
+  Future<void> _openSession(Map<String, dynamic> answer) async {
+    final session = (answer['session'] as Map?)?.cast<String, dynamic>();
+    final refresh = session?['refresh_token'] as String?;
+    if (refresh == null) throw const PhoneAuthRefused('SESSION', 'Please sign in with your mobile number.');
+    await _supabase.auth.setSession(refresh, accessToken: session?['access_token'] as String?);
+  }
+
+  /// True when the server can send OTPs (the MSG91 secrets are set in Supabase).
+  Future<bool> otpProviderReady() async => (await _phoneAuth('config', const {}))['otp_ready'] == true;
+
+  /// Sends a 6-digit OTP to the mobile number. [purpose]: signup, signin, reset or migrate.
+  Future<void> sendOtp(String mobile, String purpose) => _phoneAuth('send_otp', {'mobile': mobile, 'purpose': purpose});
+
+  /// New ID with name, mobile number and password ([otp] while "Require OTP on sign up" is on); signed in after.
+  Future<void> signUpWithMobile({
+    required String name,
+    required String mobile,
+    required String password,
+    String? otp,
+  }) async {
+    await _openSession(
+      await _phoneAuth('sign_up', {'name': name, 'mobile': mobile, 'password': password, 'otp': ?otp}),
+    );
+  }
+
+  /// Sign in with mobile number, password and OTP (while "Require OTP on sign in" is on).
+  Future<void> signInWithMobileOtp({required String mobile, required String password, required String otp}) async {
+    await _openSession(await _phoneAuth('sign_in', {'mobile': mobile, 'password': password, 'otp': otp}));
+  }
+
+  /// "Forgot password" with an OTP: saves the new password and signs in.
+  Future<void> resetPasswordWithOtp({required String mobile, required String otp, required String password}) async {
+    await _openSession(await _phoneAuth('reset_password', {'mobile': mobile, 'otp': otp, 'password': password}));
+  }
+
+  /// Moves the signed-in old email / Google account to mobile login (all its data stays), then refreshes the session
+  /// so the app sees the new login.
+  Future<void> moveToMobileLogin({required String mobile, required String password, String? otp}) async {
+    await _phoneAuth('migrate', {'mobile': mobile, 'password': password, 'otp': ?otp});
+    await _supabase.auth.refreshSession();
   }
 
   /// Email + password login. Throws [AuthException] (e.g. `invalid_credentials`, `email_not_confirmed`).
@@ -141,6 +216,23 @@ class AuthenticationRepository {
   Future<void> logout() async {
     await _supabase.auth.signOut(scope: SignOutScope.local);
   }
+}
+
+/// -- The phone_auth Edge Function refused (code: BAD_MOBILE, ALREADY_REGISTERED, NOT_FOUND, OTP_WRONG, OTP_EXPIRED,
+/// OTP_BLOCKED, OTP_INVALID, WAIT, TOO_MANY, OTP_OFF, OTP_NOT_CONFIGURED, WRONG_PASSWORD, WEAK_PASSWORD, TAKEN ...).
+class PhoneAuthRefused implements XAppException {
+  const PhoneAuthRefused(this.code, this.message, {this.waitSeconds});
+
+  final String code;
+
+  @override
+  final String message;
+
+  /// For WAIT: seconds until a new OTP may be sent.
+  final int? waitSeconds;
+
+  @override
+  String toString() => message;
 }
 
 /// -- The signup_email Edge Function refused a sign-up.

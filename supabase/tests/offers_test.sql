@@ -38,8 +38,8 @@ begin
     (owner2, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'o2.offer@example.com', '{}'),
     (admin_id, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'a.offer@example.com', '{}');
   insert into public.platform_admins (email, name) values ('a.offer@example.com', 'Offer admin');
-  insert into public.admin_permissions (email, plans, libraries, payments, settings, announcements, team)
-  values ('a.offer@example.com', true, true, true, false, false, false);
+  insert into public.admin_permissions (admin_id, plans, libraries, payments, settings, announcements, team)
+  select id, true, true, true, false, false, false from public.platform_admins where email = 'a.offer@example.com';
   insert into public.subscription_plans (name, pricing_type, prices, included_seats, allow_extra_seats, extra_seat_fee,
     is_active)
   values ('O Plan', 'base_plus_seat', '{"1": 249, "12": 1999}', 1, true, 5, true) returning id into plan;

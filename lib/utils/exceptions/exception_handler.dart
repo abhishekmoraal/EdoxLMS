@@ -34,6 +34,9 @@ class XExceptionHandler {
         if (text.contains('members_email_unique')) return 'Another member of this library already uses this email.';
         if (text.contains('members_mobile_unique')) return 'Another member of this library already uses this mobile.';
         if (text.contains('library_staff_email_unique')) return 'This email is already a team member of this library.';
+        if (text.contains('library_staff_phone_unique')) {
+          return 'This mobile number is already a team member of this library.';
+        }
         return 'This already exists.';
       }
       if (error.code == '23503') return 'This is still in use, so it cannot be removed.';

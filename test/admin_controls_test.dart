@@ -134,12 +134,14 @@ class FakeAdminRepository extends AdministrationRepository {
   final calls = <String>[];
   final team = [
     AdminTeamMember.fromJson({
-      'email': 'ravi@gmail.com',
+      'id': 'a1',
+      'mobile': '9876500001',
       'name': 'Admin Ravi',
       'created_at': '2026-11-01T05:00:00Z',
       'is_me': true,
     }),
     AdminTeamMember.fromJson({
+      'id': 'a2',
       'email': 'asha@gmail.com',
       'name': 'Asha',
       'created_at': '2026-11-02T05:00:00Z',
@@ -192,8 +194,8 @@ class FakeAdminRepository extends AdministrationRepository {
       );
 
   @override
-  Future<void> setAdminPermissions(String email, AdminPermissions permissions) async =>
-      calls.add('permissions $email ${permissions.toJson()}');
+  Future<void> setAdminPermissions(String adminId, AdminPermissions permissions) async =>
+      calls.add('permissions $adminId ${permissions.toJson()}');
 
   @override
   Future<void> updateLibrary(String libraryId, {required String name, required String address, String? note}) async =>
@@ -206,13 +208,13 @@ class FakeAdminRepository extends AdministrationRepository {
   }
 
   @override
-  Future<String> addAdmin(String email, String name, {AdminPermissions? permissions}) async {
-    calls.add('add $email $name');
-    return email.toLowerCase();
+  Future<String> addAdmin(String mobile, String name, {AdminPermissions? permissions}) async {
+    calls.add('add $mobile $name');
+    return 'a3';
   }
 
   @override
-  Future<void> removeAdmin(String email) async => calls.add('remove $email');
+  Future<void> removeAdmin(String adminId) async => calls.add('remove $adminId');
 }
 
 /// Pumps [start] inside a router that records the admin pages it opens.
@@ -538,7 +540,7 @@ void main() {
       await tester.pumpAndSettle();
       await confirm(tester, 'Remove');
       await tester.pumpAndSettle();
-      expect(repository.calls, ['remove asha@gmail.com']);
+      expect(repository.calls, ['remove a2']);
 
       await tester.tap(find.text('Add admin'));
       await tester.pumpAndSettle();
@@ -546,16 +548,17 @@ void main() {
       await tester.pumpAndSettle();
       expect(repository.calls, hasLength(1)); // empty form refused
       await tester.enterText(find.widgetWithText(TextFormField, 'Name'), 'Meena');
-      await tester.enterText(find.widgetWithText(TextFormField, 'Gmail / Google account'), 'meena@');
+      expect(find.text('+91 98765 00001'), findsOneWidget); // admins are shown by mobile number
+      await tester.enterText(find.byKey(const ValueKey('admin_mobile')), '12345');
       await tester.tap(find.text('Add admin').last);
       await tester.pumpAndSettle();
-      expect(find.text('Invalid email address.'), findsOneWidget);
-      await tester.enterText(find.widgetWithText(TextFormField, 'Gmail / Google account'), 'Meena@Gmail.com');
+      expect(find.text('Enter a valid 10-digit mobile number.'), findsOneWidget);
+      await tester.enterText(find.byKey(const ValueKey('admin_mobile')), '9123456789');
       await tester.tap(find.text('Add admin').last);
       await openDialog(tester);
-      expect(find.textContaining('meena@gmail.com'), findsOneWidget);
+      expect(find.textContaining('+91 9123456789'), findsOneWidget);
       await confirm(tester, 'Add');
-      expect(repository.calls.last, 'add Meena@Gmail.com Meena');
+      expect(repository.calls.last, 'add 9123456789 Meena');
     });
 
     testWidgets('audit log filters by group and opens the library', (tester) async {
@@ -603,10 +606,10 @@ void main() {
 
   testWidgets("team: each member's permissions can be changed", (tester) async {
     final (repository, _) = await pumpAdmin(tester, const AdminTeamScreen());
-    final chips = find.byKey(const ValueKey('permissions_asha@gmail.com'));
+    final chips = find.byKey(const ValueKey('permissions_a2'));
     await tester.tap(find.descendant(of: chips, matching: find.text('Settings')));
     await tester.pumpAndSettle();
-    expect(repository.calls.single, startsWith('permissions asha@gmail.com '));
+    expect(repository.calls.single, startsWith('permissions a2 '));
     expect(repository.calls.single, contains('settings: true'));
   });
 

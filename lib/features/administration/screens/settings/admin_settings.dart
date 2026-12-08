@@ -33,6 +33,25 @@ class SettingField {
 /// -- Every Administration setting, in sections. All are stored in app_settings and apply without an app release.
 const adminSettingSections = <(String, List<SettingField>)>[
   (
+    'Login',
+    [
+      SettingField(
+        'auth_otp_signup',
+        'Require OTP on sign up',
+        SettingKind.toggle,
+        help: 'On: "Create your ID" sends an OTP to the mobile number (WhatsApp / SMS by MSG91). Off: no OTP.',
+        fallback: 'false',
+      ),
+      SettingField(
+        'auth_otp_signin',
+        'Require OTP on sign in',
+        SettingKind.toggle,
+        help: 'On: Sign in needs the password and an OTP. Off: mobile number and password only.',
+        fallback: 'false',
+      ),
+    ],
+  ),
+  (
     'Authentication',
     [
       SettingField(
@@ -46,7 +65,7 @@ const adminSettingSections = <(String, List<SettingField>)>[
         'auth_show_google',
         'Show Google Sign-In',
         SettingKind.toggle,
-        help: 'Shows "Continue with Google" on Sign in and Create your ID. Off: Google sign-in is refused.',
+        help: 'Shows "Continue with Google" on "Login with email" (old accounts). Off: Google sign-in is refused.',
         fallback: 'false',
       ),
     ],
@@ -174,6 +193,8 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
 
   static Iterable<SettingField> get _fields => adminSettingSections.expand((s) => s.$2);
 
+  static const _otpKeys = ['auth_otp_signup', 'auth_otp_signin'];
+
   @override
   void initState() {
     super.initState();
@@ -221,9 +242,16 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
       XLoaders.infoSnackBar(title: 'Nothing changed');
       return;
     }
+    // An OTP setting can only be turned on once the server can send OTPs (MSG91 secrets in Supabase).
+    final otpTurnedOn = _otpKeys.any((k) => changed[k] == 'true');
+    if (otpTurnedOn && !await ref.read(authControllerProvider).otpProviderReady()) {
+      throw 'OTP cannot be sent yet. Add the MSG91 secrets in Supabase > Edge Functions > Secrets first '
+          '(see docs/SETUP.md), then turn this on.';
+    }
+    if (!mounted) return;
     // Sign-in settings change how everyone signs up or in: confirm first.
     final auth = [
-      for (final f in adminSettingSections.first.$2)
+      for (final f in adminSettingSections.take(2).expand((s) => s.$2))
         if (changed.containsKey(f.key)) '${f.label}: ${changed[f.key] == 'true' ? 'On' : 'Off'}',
     ];
     if (auth.isNotEmpty) {

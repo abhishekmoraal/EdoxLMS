@@ -247,6 +247,46 @@ void main() {
       expect(repository.savedSettings.single, {'auth_show_google': 'true'});
     });
 
+    testWidgets('Administration Settings > Login: OTP switches (off by default) need MSG91 and ask before saving', (
+      tester,
+    ) async {
+      tester.view
+        ..physicalSize = const Size(500, 5000)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final repository = FakeAdministrationRepository();
+      final auth = FakeAuthenticationRepository()..otpReady = false;
+      await pumpScreen(tester, const AdminSettingsScreen(), [
+        ...await baseOverrides(auth: auth),
+        administrationRepositoryProvider.overrideWithValue(repository),
+        myRolesProvider.overrideWith(
+          (ref) async => const UserRoles(isAdmin: true, permissions: AdminPermissions(settings: true)),
+        ),
+      ]);
+      expect(find.text('Login'), findsOneWidget);
+      SwitchListTile toggle(String key) => tester.widget<SwitchListTile>(find.byKey(ValueKey('setting_$key')));
+      expect(toggle('auth_otp_signup').value, isFalse);
+      expect(toggle('auth_otp_signin').value, isFalse);
+
+      // MSG91 is not set up: refused, nothing saved.
+      await tester.tap(find.byKey(const ValueKey('setting_auth_otp_signin')));
+      await tester.pump();
+      await tester.tap(find.text('Save settings'));
+      await tester.pumpAndSettle();
+      expect(find.text('Change sign-in settings?'), findsNothing);
+      expect(repository.savedSettings, isEmpty);
+
+      // Set up: confirm, then saved.
+      auth.otpReady = true;
+      await tester.tap(find.text('Save settings'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.textContaining('Require OTP on sign in: On'), findsOneWidget);
+      await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('Save')));
+      await tester.pumpAndSettle();
+      expect(repository.savedSettings.single, {'auth_otp_signin': 'true'});
+    });
+
     testWidgets('Administration Settings: only changed values are saved (trial days, Android payment mode)', (
       tester,
     ) async {

@@ -253,9 +253,10 @@ class _MemberAttendanceRow extends ConsumerWidget {
 
 /* ---------------------------------------------------------------- QR code */
 
-/// -- The library's attendance QR (owner only): show, print or download it, regenerate it, and choose how near the
-/// library a scan must be. Students scan it with the EDOX app; the server checks the signature, the distance, mock
-/// location, the member's registered phone and the plan.
+/// -- The library's two attendance QRs (owner only): IN at the entrance (check in) and OUT at the exit (check out).
+/// Show, print or download them, regenerate them, and choose how near the library a scan must be. Students scan them
+/// with the EDOX app; the server checks the signature, the distance, mock location, the member's registered phone and
+/// the plan.
 class XQrAttendance extends ConsumerWidget {
   const XQrAttendance({super.key});
 
@@ -310,20 +311,47 @@ class XQrAttendance extends ConsumerWidget {
                 : Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Center(
-                        child: Container(
-                          padding: const EdgeInsets.all(XSizes.md),
-                          decoration: BoxDecoration(
-                            color: XColors.white,
-                            borderRadius: BorderRadius.circular(XSizes.cardRadiusLg),
-                          ),
-                          child: QrImageView(
-                            key: const ValueKey('attendance_qr'),
-                            data: code.code,
-                            size: 220,
-                            backgroundColor: XColors.white,
-                          ),
-                        ),
+                      /// IN and OUT (side by side on wide screens)
+                      LayoutBuilder(
+                        builder: (context, constraints) {
+                          final cards = [
+                            _QrCard(
+                              key: const ValueKey('qr_card_in'),
+                              qrKey: const ValueKey('attendance_qr_in'),
+                              label: 'IN',
+                              title: 'Check in',
+                              place: 'Place at the entrance',
+                              code: code.inCode,
+                              color: XColors.success,
+                            ),
+                            _QrCard(
+                              key: const ValueKey('qr_card_out'),
+                              qrKey: const ValueKey('attendance_qr_out'),
+                              label: 'OUT',
+                              title: 'Check out',
+                              place: 'Place at the exit',
+                              code: code.outCode,
+                              color: XColors.warning,
+                            ),
+                          ];
+                          if (constraints.maxWidth < 560) {
+                            return Column(
+                              children: [
+                                cards[0],
+                                const SizedBox(height: XSizes.spaceBtwItems),
+                                cards[1],
+                              ],
+                            );
+                          }
+                          return Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(child: cards[0]),
+                              const SizedBox(width: XSizes.spaceBtwItems),
+                              Expanded(child: cards[1]),
+                            ],
+                          );
+                        },
                       ),
                       const SizedBox(height: XSizes.sm),
                       Text(
@@ -357,7 +385,7 @@ class XQrAttendance extends ConsumerWidget {
                               onPressed: () async {
                                 final bytes = await _pdf(library, code);
                                 await XFileSaver.save(bytes, _fileName(library), mimeType: 'application/pdf');
-                                XLoaders.successSnackBar(title: 'QR downloaded', message: _fileName(library));
+                                XLoaders.successSnackBar(title: 'QRs downloaded', message: _fileName(library));
                               },
                             ),
                           ),
@@ -366,7 +394,7 @@ class XQrAttendance extends ConsumerWidget {
                       const SizedBox(height: XSizes.sm),
                       XAsyncButton(
                         key: const ValueKey('regenerate_qr'),
-                        label: 'Regenerate QR',
+                        label: 'Regenerate both QRs',
                         icon: Iconsax.refresh,
                         errorTitle: 'Could not regenerate',
                         onPressed: () => _regenerate(context, ref),
@@ -395,8 +423,10 @@ class XQrAttendance extends ConsumerWidget {
           Text('How QR attendance works', style: textTheme.titleMedium),
           const SizedBox(height: XSizes.sm),
           for (final rule in const [
-            'Students scan this QR in the EDOX app with the email saved in their member details.',
-            'The first scan of the day checks in; the next scan checks out.',
+            'Students scan with the EDOX app, using the email saved in their member details.',
+            'IN QR when they arrive, OUT QR when they leave. Print both and put IN at the entrance, OUT at the exit.',
+            'IN while already checked in, or OUT without checking in, is refused with a clear message. After '
+                'checking out, IN starts a new visit. A night shift can check out after midnight.',
             'Scans are refused away from the library, with a fake (mock) location, or when the location is not '
                 'accurate enough.',
             'Each member can scan from one phone. Reset the phone on the member page if they change it.',
@@ -424,18 +454,73 @@ class XQrAttendance extends ConsumerWidget {
   static String _fileName(LibraryModel library) =>
       'attendance-qr-${library.name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-')}.pdf';
 
-  static Future<Uint8List> _pdf(LibraryModel library, AttendanceQr code) =>
-      XAttendanceQrPdf.build(libraryName: library.name, code: code.code, version: code.version);
+  static Future<Uint8List> _pdf(LibraryModel library, AttendanceQr code) => XAttendanceQrPdf.build(
+    libraryName: library.name,
+    inCode: code.inCode,
+    outCode: code.outCode,
+    version: code.version,
+  );
 
   Future<void> _regenerate(BuildContext context, WidgetRef ref) async {
     final ok = await XDialogs.confirm(
       context,
-      title: 'Regenerate the QR?',
-      message: 'Your old QR will become invalid. Print the new QR and replace the old one at the gate.',
+      title: 'Regenerate both QRs?',
+      message: 'Your old IN and OUT QRs will stop working. Print the new ones and replace both at the gate.',
       confirmLabel: 'Regenerate',
     );
     if (!ok) return;
     await ref.read(attendanceControllerProvider).regenerateQr();
-    XLoaders.successSnackBar(title: 'New QR ready', message: 'The old QR no longer works.');
+    XLoaders.successSnackBar(title: 'New QRs ready', message: 'The old IN and OUT QRs no longer work.');
+  }
+}
+
+/// -- One attendance QR with its label: IN (green, entrance) or OUT (orange, exit).
+class _QrCard extends StatelessWidget {
+  const _QrCard({
+    super.key,
+    required this.qrKey,
+    required this.label,
+    required this.title,
+    required this.place,
+    required this.code,
+    required this.color,
+  });
+
+  final Key qrKey;
+  final String label, title, place, code;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    return XRoundedContainer(
+      showBorder: true,
+      borderColor: color.withValues(alpha: 0.5),
+      padding: const EdgeInsets.all(XSizes.md),
+      child: Column(
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: XSizes.md, vertical: 2),
+                decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(XSizes.borderRadiusMd)),
+                child: Text(label, style: textTheme.titleMedium!.apply(color: XColors.white)),
+              ),
+              const SizedBox(width: XSizes.sm),
+              Flexible(child: Text(title, style: textTheme.titleMedium)),
+            ],
+          ),
+          const SizedBox(height: XSizes.sm),
+          Container(
+            padding: const EdgeInsets.all(XSizes.sm),
+            decoration: BoxDecoration(color: XColors.white, borderRadius: BorderRadius.circular(XSizes.cardRadiusMd)),
+            child: QrImageView(key: qrKey, data: code, size: 200, backgroundColor: XColors.white),
+          ),
+          const SizedBox(height: XSizes.xs),
+          Text(place, style: textTheme.labelMedium),
+        ],
+      ),
+    );
   }
 }

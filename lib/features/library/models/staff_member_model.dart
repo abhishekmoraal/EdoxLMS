@@ -1,7 +1,7 @@
 import '../../../utils/constants/enums.dart';
 
-/// -- A team member (staff) of a library (Settings > Team members). They sign in with [email] (Google or email +
-/// password); [phone] is only for contact.
+/// -- A team member (staff) of a library (Settings > Team members). They sign in with their mobile number ([phone])
+/// and a password; [email] is only kept for staff added before mobile login.
 class StaffMemberModel {
   const StaffMemberModel({
     required this.id,
@@ -14,10 +14,10 @@ class StaffMemberModel {
 
   final String id, phone, name;
 
-  /// The login email (lowercase). Null for staff added before email login (the owner must add it).
+  /// The email of staff added before mobile login (not used to sign in any more).
   final String? email;
 
-  /// When the staff member first signed in with [email] (null = not signed in yet).
+  /// When the staff member first signed in with this mobile number (null = not signed in yet).
   final DateTime? linkedAt;
   final Set<StaffPermission> permissions;
 
@@ -40,11 +40,10 @@ class StaffMemberModel {
     );
   }
 
-  /// Columns for insert / update. The email is stored lowercase and trimmed (the database does it too).
-  static Map<String, dynamic> toColumns(String name, String email, String mobile, Set<StaffPermission> permissions) {
+  /// Columns for insert / update. The mobile number is the login (stored with 91, unique in a library).
+  static Map<String, dynamic> toColumns(String name, String mobile, Set<StaffPermission> permissions) {
     return {
       'name': name.trim(),
-      'email': email.trim().toLowerCase(),
       'phone': '91${mobile.trim()}',
       for (final permission in StaffPermission.values) permission.column: permissions.contains(permission),
     };

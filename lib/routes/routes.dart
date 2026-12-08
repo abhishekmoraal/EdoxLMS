@@ -5,6 +5,13 @@ class XRoutes {
   /// Start, login and app state
   static const String start = '/';
   static const String login = '/login';
+
+  /// "Old account? Login with email" (IDs made with an email before mobile login) and its email reset link.
+  static const String emailLogin = '/login/email';
+  static const String emailForgotPassword = '/forgot-password/email';
+
+  /// An old email account adds its mobile number and a password before the app opens.
+  static const String moveToMobile = '/move-to-mobile';
   static const String signUp = '/signup';
   static const String completeProfile = '/complete-profile';
   static const String forgotPassword = '/forgot-password';
@@ -85,7 +92,16 @@ class XRoutes {
   static const String adminBackup = '/administration/backup';
 
   /// Routes reachable before signing in.
-  static const publicRoutes = {start, login, signUp, forgotPassword, checkEmail, webPay};
+  static const publicRoutes = {
+    start,
+    login,
+    emailLogin,
+    signUp,
+    forgotPassword,
+    emailForgotPassword,
+    checkEmail,
+    webPay,
+  };
 
   /// Deep link back into the app after paying on the website ("Back to app").
   static const String appSubscriptionLink = 'edoxlibrary://app/settings/subscription';

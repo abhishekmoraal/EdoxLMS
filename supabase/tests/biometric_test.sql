@@ -36,7 +36,7 @@ begin
 
   insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data) values
     (owner_id, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'bio.owner@example.com', '{}'),
-    (staff_id, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'bio.staff@example.com', '{}');
+    (staff_id, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', '919000002003@phone.edoxlms.app', '{}');
   perform pg_temp.as_user(owner_id);
   lib := public.create_library('Bio Library', 'Main Road', 'Patna', 'Owner');
   execute 'reset role';
@@ -72,7 +72,7 @@ begin
   checks := checks + 1; fails := fails || pg_temp.expect(pg_temp.refused(format(
     'select public.set_member_biometric_id(%L, ''5'')', m2), 'already used by Arnav Kumar'), 'ID used twice refused');
   execute 'reset role';
-  insert into public.library_staff (library_id, name, phone, email) values (lib, 'Staff', '919000002003', 'bio.staff@example.com');
+  insert into public.library_staff (library_id, name, phone, email) values (lib, 'Staff', '919000002003', null);
   perform pg_temp.as_user(staff_id);
   checks := checks + 1; fails := fails || pg_temp.expect(pg_temp.refused(format(
     'select public.set_member_biometric_id(%L, ''9'')', m2), 'permission'), 'staff without Edit members refused');

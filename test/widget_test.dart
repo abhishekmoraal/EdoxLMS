@@ -39,46 +39,42 @@ void main() {
     expect(find.text('Administration? Click here'), findsNothing);
   });
 
-  for (final setting in [false, null]) {
-    testWidgets('Google sign-in is hidden ${setting == null ? 'when the settings cannot be loaded' : 'by default'}', (
-      tester,
-    ) async {
+  for (final setting in [true, false, null]) {
+    testWidgets('Sign in and Create your ID have no email or Google (Google setting: $setting)', (tester) async {
       await pumpApp(tester, showGoogle: setting);
       await openGuestSignIn(tester);
       expect(find.text('Continue with Google'), findsNothing);
-      expect(find.byKey(const ValueKey('email_sign_in')), findsOneWidget);
+      expect(find.byKey(const ValueKey('auth_email')), findsNothing);
+      expect(find.byKey(const ValueKey('auth_mobile')), findsOneWidget);
+      expect(find.byKey(const ValueKey('mobile_sign_in')), findsOneWidget);
       await tester.ensureVisible(find.widgetWithText(TextButton, 'Create your ID'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(TextButton, 'Create your ID'));
       await tester.pumpAndSettle();
       expect(find.text('Continue with Google'), findsNothing);
-      expect(find.byKey(const ValueKey('email_sign_up')), findsOneWidget);
+      expect(find.byKey(const ValueKey('auth_email')), findsNothing);
+      expect(find.byKey(const ValueKey('mobile_sign_up')), findsOneWidget);
     });
   }
 
-  testWidgets('Sign in uses Google (when shown) and links to Create your ID', (tester) async {
-    final auth = await pumpApp(tester, showGoogle: true);
+  testWidgets('Sign in: mobile number + password, links to Create your ID and to Login with email', (tester) async {
+    await pumpApp(tester);
 
     await openGuestSignIn(tester);
-    expect(find.textContaining('One login for library owners, staff and EDOX Administration'), findsOneWidget);
-    // Email + password and Google; no mobile number / OTP any more.
-    expect(find.widgetWithText(TextFormField, 'Email'), findsOneWidget);
+    expect(find.textContaining('Use your mobile number and password'), findsOneWidget);
+    expect(find.widgetWithText(TextFormField, 'Mobile number'), findsOneWidget);
     expect(find.widgetWithText(TextFormField, 'Password'), findsOneWidget);
     expect(find.text('Forgot password?'), findsOneWidget);
-    expect(find.widgetWithText(TextFormField, 'Mobile number'), findsNothing);
+    expect(find.widgetWithText(TextFormField, 'OTP'), findsNothing); // OTP is off by default
     expect(find.byKey(const ValueKey('edox_logo')), findsOneWidget);
-
-    await tester.ensureVisible(find.text('Continue with Google'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Continue with Google'));
-    await tester.pumpAndSettle();
-    expect(auth.googleSignIns, 1);
+    expect(find.text('Old account?'), findsOneWidget);
 
     await tester.ensureVisible(find.widgetWithText(TextButton, 'Create your ID'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(TextButton, 'Create your ID'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Sign up with your email and a password, or with Google'), findsOneWidget);
+    expect(find.textContaining('Sign up with your name, mobile number and a password'), findsOneWidget);
+    expect(find.widgetWithText(TextFormField, 'Your name'), findsOneWidget);
     expect(find.widgetWithText(TextFormField, 'Mobile number'), findsOneWidget);
     expect(find.widgetWithText(TextFormField, 'Confirm password'), findsOneWidget);
 
@@ -89,10 +85,15 @@ void main() {
     expect(find.textContaining('One login for library owners'), findsOneWidget);
   });
 
-  testWidgets('Create your ID starts Google sign-in (when shown)', (tester) async {
+  testWidgets('Login with email (old accounts) offers Google only when Administration shows it', (tester) async {
     final auth = await pumpApp(tester, showGoogle: true);
 
-    await openGuestSignUp(tester);
+    await openGuestSignIn(tester);
+    await tester.ensureVisible(find.text('Login with email'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Login with email'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('auth_email')), findsOneWidget);
     await tester.ensureVisible(find.text('Continue with Google'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Continue with Google'));
@@ -105,6 +106,10 @@ void main() {
     await pumpApp(tester, auth: auth, showGoogle: true);
 
     await openGuestSignIn(tester);
+    await tester.ensureVisible(find.text('Login with email'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Login with email'));
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Continue with Google'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Continue with Google'));

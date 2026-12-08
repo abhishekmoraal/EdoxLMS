@@ -230,7 +230,7 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('guest_sign_up')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('email_sign_up')), findsOneWidget);
+      expect(find.byKey(const ValueKey('mobile_sign_up')), findsOneWidget);
     });
 
     testWidgets('Settings: Create account / Sign in, no Switch and no Sign out', (tester) async {
@@ -243,7 +243,7 @@ void main() {
       expect(find.text('Sign out'), findsNothing);
       await tester.tap(find.byKey(const ValueKey('guest_create_account')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('email_sign_up')), findsOneWidget);
+      expect(find.byKey(const ValueKey('mobile_sign_up')), findsOneWidget);
     });
   });
 

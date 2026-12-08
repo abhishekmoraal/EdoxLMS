@@ -120,11 +120,10 @@ class LibraryRepository {
     String libraryId, {
     String? id,
     required String name,
-    required String email,
     required String mobile,
     required Set<StaffPermission> permissions,
   }) async {
-    final columns = StaffMemberModel.toColumns(name, email, mobile, permissions);
+    final columns = StaffMemberModel.toColumns(name, mobile, permissions);
     if (id == null) {
       await _supabase.from('library_staff').insert({...columns, 'library_id': libraryId});
     } else {

@@ -98,6 +98,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       /// Start and Login
       GoRoute(path: XRoutes.start, builder: (context, state) => const StartScreen()),
       GoRoute(path: XRoutes.login, builder: (context, state) => const LoginScreen()),
+      GoRoute(path: XRoutes.emailLogin, builder: (context, state) => const EmailLoginScreen()),
+      GoRoute(path: XRoutes.emailForgotPassword, builder: (context, state) => const EmailForgotPasswordScreen()),
+      GoRoute(path: XRoutes.moveToMobile, builder: (context, state) => const MoveToMobileScreen()),
       GoRoute(path: XRoutes.signUp, builder: (context, state) => const SignUpScreen()),
       GoRoute(path: XRoutes.completeProfile, builder: (context, state) => const CompleteProfileScreen()),
       GoRoute(path: XRoutes.forgotPassword, builder: (context, state) => const ForgotPasswordScreen()),
@@ -306,6 +309,7 @@ bool _isEntry(String location) =>
     location == XRoutes.reactivate ||
     location == XRoutes.chooseRole ||
     location == XRoutes.completeProfile ||
+    location == XRoutes.moveToMobile ||
     location == XRoutes.resetPassword ||
     location == XRoutes.maintenance ||
     location == XRoutes.updateRequired;
@@ -413,9 +417,16 @@ String? _redirect(
   // Coming from Guest mode the old value is the demo role: wait for the real one too.
   if (!roles.hasValue ||
       roles.value!.isDemo ||
-      (roles.isReloading && roles.value!.isEmpty && !roles.value!.needsMobile)) {
+      (roles.isReloading && roles.value!.isEmpty && !roles.value!.needsMobile && !roles.value!.needsPhoneLogin)) {
     return wait();
   }
+
+  /// An old email / Google account moves to mobile login first (mobile number + password; its data stays).
+  if (roles.value!.needsPhoneLogin) {
+    memory?.resumeAt = null;
+    return goTo(XRoutes.moveToMobile);
+  }
+  if (location == XRoutes.moveToMobile) return XRoutes.start;
 
   /// A new Google account adds its mobile number first ("Create your ID").
   if (roles.value!.needsMobile) {

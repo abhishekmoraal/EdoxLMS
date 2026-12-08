@@ -52,7 +52,18 @@ class AppConfig {
     this.webAppUrl = '',
     this.requireEmailVerification = true,
     this.showGoogleSignIn = false,
+    this.otpOnSignUp = false,
+    this.otpOnSignIn = false,
   });
+
+  /// Administration > Settings > Login: "Create your ID" asks for an OTP sent to the mobile number.
+  final bool otpOnSignUp;
+
+  /// Administration > Settings > Login: "Sign in" asks for an OTP as well as the password.
+  final bool otpOnSignIn;
+
+  /// An OTP setting is on, so "Forgot password" can reset with an OTP (otherwise: contact support).
+  bool get otpEnabled => otpOnSignUp || otpOnSignIn;
 
   /// Administration > Settings > Authentication: new email sign-ups must verify their email (otherwise the
   /// account is created already verified by the signup_email Edge Function).
@@ -106,6 +117,8 @@ class AppConfig {
       webAppUrl: text('web_app_url'),
       requireEmailVerification: json['auth_require_email_verification'] != false,
       showGoogleSignIn: json['auth_show_google'] == true,
+      otpOnSignUp: json['auth_otp_signup'] == true,
+      otpOnSignIn: json['auth_otp_signin'] == true,
     );
   }
 }

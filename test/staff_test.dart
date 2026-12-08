@@ -42,22 +42,22 @@ class FakeStaffRepository extends LibraryRepository {
     String libraryId, {
     String? id,
     required String name,
-    required String email,
     required String mobile,
     required Set<StaffPermission> permissions,
   }) async {
-    saved.add({'name': name, ...StaffMemberModel.toColumns(name, email, mobile, permissions)});
+    saved.add({'name': name, ...StaffMemberModel.toColumns(name, mobile, permissions)});
   }
 }
 
 void main() {
   group('Model and messages', () {
-    test('columns: email lowercase and trimmed, mobile for contact, Mark attendance included', () {
-      final columns = StaffMemberModel.toColumns(' Ravi ', '  Ravi.Staff@Gmail.COM ', '9876543210', {
+    test('columns: the mobile number is the login (with 91), no email, Mark attendance included', () {
+      final columns = StaffMemberModel.toColumns(' Ravi ', '9876543210', {
         StaffPermission.collectFees,
         StaffPermission.markAttendance,
       });
-      expect(columns['email'], 'ravi.staff@gmail.com');
+      expect(columns.containsKey('email'), isFalse);
+      expect(columns['name'], 'Ravi');
       expect(columns['phone'], '919876543210');
       expect(columns['can_collect_fees'], isTrue);
       expect(columns['can_mark_attendance'], isTrue);
@@ -71,12 +71,12 @@ void main() {
       expect(roles.all.single.label, 'You are staff of Shiv Library');
     });
 
-    test('a duplicate staff email gets a clear message', () {
+    test('a duplicate staff mobile number gets a clear message', () {
       const error = PostgrestException(
-        message: 'duplicate key value violates unique constraint "library_staff_email_unique"',
+        message: 'duplicate key value violates unique constraint "library_staff_phone_unique"',
         code: '23505',
       );
-      expect(XExceptionHandler.message(error), 'This email is already a team member of this library.');
+      expect(XExceptionHandler.message(error), 'This mobile number is already a team member of this library.');
     });
   });
 
@@ -115,39 +115,35 @@ void main() {
       return repository;
     }
 
-    testWidgets('list shows email, sign-in state, and old phone-only staff need an email', (tester) async {
+    testWidgets('list shows the mobile number and sign-in state; no email', (tester) async {
       await pumpTeam(tester);
-      expect(find.text('asha@gmail.com'), findsOneWidget);
+      expect(find.text('asha@gmail.com'), findsNothing);
+      expect(find.text('+91 90000 00001'), findsOneWidget);
       expect(find.text('Signed in'), findsOneWidget);
-      expect(find.text('Add their email so they can sign in'), findsOneWidget);
+      expect(find.text('Not signed in yet'), findsOneWidget);
     });
 
-    testWidgets('form: name, email (sign in) and mobile (contact) are required; Mark attendance is offered', (
-      tester,
-    ) async {
+    testWidgets('form: name and mobile (login) are required, no email; duplicate mobile refused', (tester) async {
       final repository = await pumpTeam(tester);
       await tester.tap(find.text('Add staff'));
       await tester.pumpAndSettle();
-      expect(find.text('Mobile number (used to log in)'), findsNothing);
-      expect(find.text('Email / Gmail (used to sign in)'), findsOneWidget);
-      expect(find.text('Mobile number (contact)'), findsOneWidget);
+      expect(find.byKey(const ValueKey('staff_email')), findsNothing);
+      expect(find.text('Mobile number (used to sign in)'), findsOneWidget);
       expect(find.text('Mark attendance'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('staff_save')));
       await tester.pumpAndSettle();
       expect(find.text('Name is required.'), findsOneWidget);
-      expect(find.text('Email is required.'), findsOneWidget);
       expect(find.text('Mobile number is required.'), findsOneWidget);
 
       await tester.enterText(find.byKey(const ValueKey('staff_name')), 'Ravi');
-      await tester.enterText(find.byKey(const ValueKey('staff_email')), ' ASHA@gmail.com');
-      await tester.enterText(find.byKey(const ValueKey('staff_mobile')), '9876543210');
+      await tester.enterText(find.byKey(const ValueKey('staff_mobile')), '9000000001');
       await tester.tap(find.byKey(const ValueKey('staff_save')));
       await tester.pumpAndSettle();
-      expect(find.text('This email is already a team member of this library.'), findsOneWidget);
+      expect(find.text('This mobile number is already a team member of this library.'), findsOneWidget);
       expect(repository.saved, isEmpty);
 
-      await tester.enterText(find.byKey(const ValueKey('staff_email')), ' Ravi.Staff@Gmail.com ');
+      await tester.enterText(find.byKey(const ValueKey('staff_mobile')), '9876543210');
       await tester.ensureVisible(find.byKey(const ValueKey('perm_collect_fees')));
       await tester.tap(find.byKey(const ValueKey('perm_collect_fees')));
       await tester.ensureVisible(find.byKey(const ValueKey('perm_mark_attendance')));
@@ -155,7 +151,6 @@ void main() {
       await tester.ensureVisible(find.byKey(const ValueKey('staff_save')));
       await tester.tap(find.byKey(const ValueKey('staff_save')));
       await tester.pumpAndSettle();
-      expect(repository.saved.single['email'], 'ravi.staff@gmail.com');
       expect(repository.saved.single['phone'], '919876543210');
       expect(repository.saved.single['can_collect_fees'], isTrue);
       expect(repository.saved.single['can_mark_attendance'], isTrue);

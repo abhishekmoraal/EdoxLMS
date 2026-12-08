@@ -89,14 +89,19 @@ class AttendanceDay {
 
 /// -- The library's attendance QR (signed by the server; the old one stops working when it is regenerated).
 class AttendanceQr {
-  const AttendanceQr({required this.code, required this.version, required this.createdAt});
+  const AttendanceQr({required this.inCode, required this.outCode, required this.version, required this.createdAt});
 
-  final String code;
+  /// Scanned when arriving (check in): place it at the entrance.
+  final String inCode;
+
+  /// Scanned when leaving (check out): place it at the exit.
+  final String outCode;
   final int version;
   final DateTime createdAt;
 
   factory AttendanceQr.fromJson(Map<String, dynamic> json) => AttendanceQr(
-    code: json['code'] as String,
+    inCode: (json['in_code'] ?? json['code']) as String,
+    outCode: (json['out_code'] ?? '') as String,
     version: (json['version'] as num?)?.toInt() ?? 1,
     createdAt: DateTime.parse(json['created_at'] as String),
   );

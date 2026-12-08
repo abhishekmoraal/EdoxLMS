@@ -35,10 +35,10 @@ begin
     (staff_id, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', '919800000203');
   -- Administration is matched by the account email.
   update auth.users set email = 'edox.sub.admin@example.com' where id = admin_id;
-  update auth.users set email = 'edox.sub.staff@example.com' where id = staff_id;
+  update auth.users set email = '919800000203@phone.edoxlms.app' where id = staff_id; -- staff sign in by mobile
   insert into public.platform_admins (email, name) values ('edox.sub.admin@example.com', 'Test admin');
-  insert into public.admin_permissions (email, plans, libraries, payments, settings, announcements, team)
-  values ('edox.sub.admin@example.com', true, true, true, true, true, true);
+  insert into public.admin_permissions (admin_id, plans, libraries, payments, settings, announcements, team)
+  select id, true, true, true, true, true, true from public.platform_admins where email = 'edox.sub.admin@example.com';
   insert into public.subscription_plans (name, pricing_type, prices, included_seats, allow_extra_seats, extra_seat_fee)
   values ('T Basic', 'base_plus_seat', '{"1": 149, "3": 399, "6": 799, "12": 1499}', 50, true, 2) returning id into basic;
   insert into public.subscription_plans (name, pricing_type, prices, included_seats, allow_extra_seats, extra_seat_fee)
@@ -291,7 +291,8 @@ begin
   for n in 1..5 loop perform public.otp_record_failure('919800000201'); end loop;
   checks := checks + 1; fails := fails || pg_temp.expect(public.otp_blocked_until('919800000201') is not null
     and not (public.claim_otp_send('919800000201') ->> 'ok')::boolean, 'OTP wrong attempts block the number');
-  update public.admin_permissions set settings = false where email = 'edox.sub.admin@example.com';
+  update public.admin_permissions ap set settings = false
+    where ap.admin_id = (select id from public.platform_admins where email = 'edox.sub.admin@example.com');
   perform set_config('role', 'authenticated', true);
   perform set_config('request.jwt.claims', json_build_object('sub', admin_id, 'role', 'authenticated')::text, true);
   begin

@@ -1,5 +1,4 @@
 import 'package:edoxlms/app.dart';
-import 'package:edoxlms/data/repositories/authentication/authentication_repository.dart';
 import 'package:edoxlms/features/app_control/controllers/app_config_controller.dart';
 import 'package:edoxlms/features/app_control/models/app_config.dart';
 import 'package:edoxlms/features/authentication/controllers/auth_controller.dart';
@@ -45,7 +44,14 @@ Future<FakeAuthenticationRepository> pumpApp(
   return repository;
 }
 
-Future<void> openSignIn(WidgetTester tester) => openGuestSignIn(tester);
+/// Old accounts: Sign in > "Old account? Login with email".
+Future<void> openSignIn(WidgetTester tester) async {
+  await openGuestSignIn(tester);
+  await tester.ensureVisible(find.text('Login with email'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Login with email'));
+  await tester.pumpAndSettle();
+}
 
 Future<void> signIn(WidgetTester tester, String email, String password) async {
   await tester.enterText(find.byKey(const ValueKey('auth_email')), email);
@@ -86,7 +92,7 @@ void main() {
     });
   });
 
-  group('Sign in with email', () {
+  group('Old account: Login with email', () {
     for (final (status, message) in [
       ('password', 'Wrong password. Try again, or use "Forgot password?".'),
       ('not_found', 'No account with this email. Tap "Create your ID" to sign up.'),
@@ -156,115 +162,6 @@ void main() {
       final c = AppConfig.fromJson(const {'auth_require_email_verification': false, 'auth_show_google': true});
       expect(c.requireEmailVerification, isFalse);
       expect(c.showGoogleSignIn, isTrue);
-    });
-
-    Future<void> signUp(WidgetTester tester) async {
-      await openGuestSignUp(tester);
-      await tester.enterText(find.byKey(const ValueKey('auth_email')), 'Priya@Gmail.com');
-      await tester.enterText(find.byKey(const ValueKey('signup_password')), 'Library2026');
-      await tester.enterText(find.byKey(const ValueKey('signup_confirm')), 'Library2026');
-      await tester.enterText(find.byKey(const ValueKey('signup_mobile')), '9876543210');
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('email_sign_up')));
-      await tester.pumpAndSettle();
-    }
-
-    testWidgets('Off: the server creates the account already verified and the app signs in (no email)', (tester) async {
-      final auth = await pumpApp(tester, config: const AppConfig(requireEmailVerification: false));
-      await signUp(tester);
-      expect(auth.calls, ['signup-no-verify priya@gmail.com 9876543210', 'login priya@gmail.com']);
-      expect(find.text('Check your email'), findsNothing);
-    });
-
-    testWidgets('Off, but the server says it is on again: the normal sign-up sends the email', (tester) async {
-      final auth = FakeAuthenticationRepository()
-        ..noVerifyRefusal = 'VERIFY_ON'
-        ..loginError = const AuthApiException('Email not confirmed', statusCode: '400', code: 'email_not_confirmed');
-      await pumpApp(tester, auth: auth, config: const AppConfig(requireEmailVerification: false));
-      await signUp(tester);
-      expect(auth.calls.take(2), ['signup-no-verify priya@gmail.com 9876543210', 'signup priya@gmail.com 9876543210']);
-      expect(find.text('Check your email'), findsOneWidget);
-      await tester.pump(const Duration(seconds: 61));
-    });
-
-    testWidgets('Off and the email exists: the clear "already registered" message', (tester) async {
-      final auth = FakeAuthenticationRepository()..noVerifyRefusal = 'ALREADY_REGISTERED';
-      await pumpApp(tester, auth: auth, config: const AppConfig(requireEmailVerification: false));
-      await signUp(tester);
-      expect(find.text(XAuthErrors.alreadyRegistered), findsOneWidget);
-    });
-
-    testWidgets('On: the normal sign-up (Supabase sends the verification email)', (tester) async {
-      final auth = FakeAuthenticationRepository()
-        ..loginError = const AuthApiException('Email not confirmed', statusCode: '400', code: 'email_not_confirmed');
-      await pumpApp(tester, auth: auth, config: const AppConfig());
-      await signUp(tester);
-      expect(auth.calls.first, 'signup priya@gmail.com 9876543210');
-      expect(auth.calls.any((c) => c.startsWith('signup-no-verify')), isFalse);
-      expect(find.text('Check your email'), findsOneWidget);
-      await tester.pump(const Duration(seconds: 61));
-    });
-  });
-
-  group('Create your ID with email', () {
-    Future<void> fill(WidgetTester tester, {String password = 'Library2026', String confirm = 'Library2026'}) async {
-      await openGuestSignUp(tester);
-      await tester.enterText(find.byKey(const ValueKey('auth_email')), 'Priya@Gmail.com');
-      await tester.enterText(find.byKey(const ValueKey('signup_password')), password);
-      await tester.enterText(find.byKey(const ValueKey('signup_confirm')), confirm);
-      await tester.enterText(find.byKey(const ValueKey('signup_mobile')), '9876543210');
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('email_sign_up')));
-      await tester.pumpAndSettle();
-    }
-
-    testWidgets('weak password and mismatched confirm are refused; the strength bar explains', (tester) async {
-      final auth = await pumpApp(tester);
-      await fill(tester, password: 'abcdefgh', confirm: 'abcdefgx');
-      expect(find.text('Password needs an upper case letter, a number.'), findsOneWidget);
-      expect(find.text('Passwords do not match.'), findsOneWidget);
-      expect(find.textContaining('Weak · needs'), findsOneWidget);
-      expect(auth.calls, isEmpty);
-    });
-
-    testWidgets('a valid form signs up with the mobile and signs in at once (no email verification)', (tester) async {
-      final auth = await pumpApp(tester);
-      await fill(tester);
-      expect(auth.calls, ['signup priya@gmail.com 9876543210', 'login priya@gmail.com']);
-      expect(find.text('Check your email'), findsNothing);
-    });
-
-    testWidgets('if Supabase still asks for email confirmation, "Check your email" is shown', (tester) async {
-      final auth = FakeAuthenticationRepository()
-        ..loginError = const AuthApiException('Email not confirmed', statusCode: '400', code: 'email_not_confirmed');
-      await pumpApp(tester, auth: auth);
-      await fill(tester);
-      expect(find.text('Check your email'), findsOneWidget);
-      await tester.pump(const Duration(seconds: 61));
-    });
-
-    testWidgets('"User already registered" from the server gets the same clear message', (tester) async {
-      final auth = FakeAuthenticationRepository()
-        ..emailError = const AuthApiException(
-          'User already registered',
-          statusCode: '422',
-          code: 'user_already_exists',
-        );
-      await pumpApp(tester, auth: auth);
-      await fill(tester);
-      expect(find.text(XAuthErrors.alreadyRegistered), findsOneWidget);
-    });
-
-    testWidgets('an email already registered (Google or email) gets a clear message', (tester) async {
-      final auth = FakeAuthenticationRepository()..signUpResult = const EmailSignUpResult(alreadyRegistered: true);
-      await pumpApp(tester, auth: auth);
-      await fill(tester);
-      expect(find.text(XAuthErrors.alreadyRegistered), findsOneWidget);
-
-      auth.loginStatus = 'no_password';
-      await tester.tap(find.byKey(const ValueKey('email_sign_up')));
-      await tester.pumpAndSettle();
-      expect(find.text(XAuthErrors.googleOnly), findsOneWidget);
     });
   });
 

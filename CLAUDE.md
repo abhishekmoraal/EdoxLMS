@@ -33,13 +33,16 @@ supabase/
   migrations/               # schema, RLS, functions, cron jobs (applied to the EdoxLibrary project)
   functions/                # send-whatsapp-otp (auth hook), verify_otp, create_order, verify_payment,
                             # razorpay-webhook (applies payments), create_web_handoff, redeem_web_handoff,
-                            # cancel_plan_change, signup_email (sign-up without verification), send_push (FCM),
+                            # cancel_plan_change, signup_email (old email sign-up), phone_auth (mobile login: sign
+                            # up, OTP via MSG91, OTP sign in / reset, move old email accounts), send_push (FCM),
                             # biometric_adms (eSSL / ZKTeco machines, via tools/adms-relay),
-                            # member_lookup, attendance_scan, member_announcements (EDOX member app, x-edox-api-key)
+                            # member_lookup, attendance_scan, member_announcements, member_attendance_history
+                            # (EDOX member app, x-edox-api-key; members matched by `mobile` or `email`)
   tests/                    # SQL tests: select edox_tests.run_subscription_tests();
 ```
 
-Features: authentication (email + password and Google, verify / reset / change password, roles, role picker), app_control (Administration settings: maintenance,
+Features: authentication (mobile number + password, optional OTP, old email / Google login and move to mobile, reset /
+change password, roles, role picker), app_control (Administration settings: maintenance,
 force update, payment modes, support contact), library (libraries, staff, onboarding, switcher), dashboard (home, notifications),
 members, seats (shifts, seats, lockers), messaging (reminders, announcements), insights, expenses,
 subscription (plans, extra seats, upgrades, Razorpay checkout, payment status, web payment page, reactivate), personalization (settings, profile, team, subscription, bin, support),
@@ -66,17 +69,30 @@ Conventions:
 - Assets: every path is a field of `XAssets` (`lib/utils/assets/app_assets.dart`); never write `'assets/...'` in a
   screen (a test checks). Use `XLogo`, `XAssetIcon` and `XAnimation` (Lottie). Files and how to replace them:
   `assets/README.md`. App icon / splash: `dart run flutter_launcher_icons`, `dart run flutter_native_splash:create`.
-- Sign-in: email + password and Google (Supabase Auth). Every auth link returns to `edoxlibrary://login-callback`
-  (mobile) or the website (web). Administration > Settings > Authentication: `auth_require_email_verification`
-  (off = `signup_email` Edge Function creates confirmed accounts) and `auth_show_google` (off = button hidden and
-  `edox_access_token_hook` refuses OAuth); both reach the app through `get_app_config` (`AppConfig`).
+- Sign-in: mobile number + password. Each ID is a Supabase email account with a made-up email
+  `91XXXXXXXXXX@phone.edoxlms.app` (`AuthenticationRepository.phoneLoginEmail`), created confirmed by the `phone_auth`
+  Edge Function; `profiles.login_mobile` (unique) is set only by `handle_auth_user` from that email. Administration >
+  Settings > Login: `auth_otp_signup` / `auth_otp_signin` (default off; `AppConfig.otpOnSignUp` / `otpOnSignIn`).
+  OTPs: `phone_auth` + `phone_otps` / `phone_otp_issue|verify|finish|release` (6 digits, 5 min, 30 s resend, 5 an
+  hour, 5 attempts; MSG91 secrets). While sign-in OTP is on, `edox_access_token_hook` refuses plain password sign-ins
+  of phone IDs (`OTP_REQUIRED`) and `phone_auth sign_in` mints the session. Forgot password = OTP reset, or the
+  support contact when OTP is off / not set up (`otpResetAvailableProvider`). Old email / Google accounts: "Old
+  account? Login with email" (`EmailLoginScreen`, `/login/email`), then `roles.needsPhoneLogin` → `MoveToMobileScreen`
+  (`phone_auth migrate`, same user id, `link_phone_login`). `auth_show_google` now only affects the email screen.
+  Every auth link returns to `edoxlibrary://login-callback` (mobile) or the website (web).
+  Tests: `select edox_tests.run_phone_login_tests();`, `test/phone_login_test.dart`.
+- Members: mobile is required and unique per library (`members_mobile_unique`); email is optional (unique when given).
+  The Member App matches members by mobile (`memberships_for_mobile`, `p_mobile` on `record_qr_attendance` /
+  `member_attendance_history`).
 - Plan dates: `admin_set_plan_dates` (extend or reduce, logged, owner notified); UI `XPlanDatesSheet`.
 - Plan offers: `plan_offers` (offer price per period, start / end, target, notify). Only `price_subscription` applies
   them (`active_offer_for` + `offer_targets_library`); orders store `offer_id`, `normal_plan_price`, `plan_price`.
   Admin RPCs `admin_save_offer` / `admin_remove_offer` / `admin_plan_offers` / `admin_offer_report`; library side
   `library_plan_offers` → `libraryOffersProvider`. Tests: `select edox_tests.run_offer_tests();`.
-- Staff (`library_staff`): matched by email or the linked account (`is_my_staff_row(user_id, email)`), never by
-  phone. `get_my_roles()` links `user_id` on login. Hide what staff lack with `LibraryModel.canSee(permission)`;
+- Staff (`library_staff`): added by mobile number (`phone` = `91` + 10 digits, unique per library, no email) and
+  matched by the linked account or the login mobile (`is_my_staff_row(user_id, phone)`), never by email.
+  `get_my_roles()` links `user_id` on login. Administration (`platform_admins`, key `id`) is matched by mobile
+  (`my_admin_id()`; old rows also by email); admin RPCs take `p_mobile` / `p_admin` (id). Hide what staff lack with `LibraryModel.canSee(permission)`;
   owner-only routes are blocked in `_staffMayOpen` (app_router.dart). Tests: `select edox_tests.run_staff_tests();`.
 - Seat groups: the seat prefix (`seats.series`, 1–5 letters or digits, matched without case) is a group. Labels are
   generated: one letter `A12`, longer `Boys-12`. Numbers are unique per group (`seats_group_number_unique`).

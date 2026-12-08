@@ -127,20 +127,20 @@ class AdministrationRepository {
     return rows.cast<Map<String, dynamic>>().map(AdminTeamMember.fromJson).toList();
   }
 
-  /// Adds a Google account (email) to Administration. Returns the saved email (lowercase).
-  Future<String> addAdmin(String email, String name, {AdminPermissions? permissions}) async {
+  /// Adds a mobile number (10 digits) to Administration. Returns the new admin's id.
+  Future<String> addAdmin(String mobile, String name, {AdminPermissions? permissions}) async {
     return await _supabase.rpc(
       'admin_add_admin',
-      params: {'p_email': email.trim().toLowerCase(), 'p_name': name, 'p_permissions': permissions?.toJson()},
+      params: {'p_mobile': mobile.trim(), 'p_name': name, 'p_permissions': permissions?.toJson()},
     ) as String;
   }
 
-  Future<void> setAdminPermissions(String email, AdminPermissions permissions) async {
-    await _supabase.rpc('admin_set_permissions', params: {'p_email': email, 'p_permissions': permissions.toJson()});
+  Future<void> setAdminPermissions(String adminId, AdminPermissions permissions) async {
+    await _supabase.rpc('admin_set_permissions', params: {'p_admin': adminId, 'p_permissions': permissions.toJson()});
   }
 
-  Future<void> removeAdmin(String email) async {
-    await _supabase.rpc('admin_remove_admin', params: {'p_email': email});
+  Future<void> removeAdmin(String adminId) async {
+    await _supabase.rpc('admin_remove_admin', params: {'p_admin': adminId});
   }
 
   /// Newest first; only one library's actions when [libraryId] is given.

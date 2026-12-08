@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:iconsax/iconsax.dart';
@@ -11,14 +10,12 @@ import '../../../../utils/constants/sizes.dart';
 import '../../../../utils/constants/text_strings.dart';
 import '../../../../utils/validators/validation.dart';
 import '../../controllers/auth_controller.dart';
-import '../check_email/check_email.dart';
 import '../login/login.dart';
 import '../login/widgets/auth_fields.dart';
-import '../login/widgets/google_button.dart';
 import '../login/widgets/login_header.dart';
 
-/// -- Create your ID: email, password (with strength), confirm password and mobile number; or Google (then the
-/// mobile number is asked next). Email accounts must verify the email before they can sign in.
+/// -- Create your ID: name, mobile number (+91), OTP (while Administration asks for one), password (with strength)
+/// and confirm password. The new ID is signed in at once.
 class SignUpScreen extends ConsumerStatefulWidget {
   const SignUpScreen({super.key});
 
@@ -29,31 +26,40 @@ class SignUpScreen extends ConsumerStatefulWidget {
 class _SignUpScreenState extends ConsumerState<SignUpScreen> {
   /// Variables
   final _formKey = GlobalKey<FormState>();
-  final _email = TextEditingController();
+  final _name = TextEditingController();
+  final _mobile = TextEditingController();
+  final _otp = TextEditingController();
   final _password = TextEditingController();
   final _confirm = TextEditingController();
-  final _mobile = TextEditingController();
 
   @override
   void dispose() {
-    for (final c in [_email, _password, _confirm, _mobile]) {
+    for (final c in [_name, _mobile, _otp, _password, _confirm]) {
       c.dispose();
     }
     super.dispose();
   }
 
-  /// -- Create the account; Supabase emails the verification link.
+  /// -- Create the ID; the app then opens the library setup.
   Future<void> _signUp() async {
     if (!_formKey.currentState!.validate()) return;
-    final email = _email.text.trim().toLowerCase();
-    final signedIn = await ref
+    await ref
         .read(authControllerProvider)
-        .signUpWithEmail(email: email, password: _password.text, mobile: _mobile.text);
-    if (!signedIn && mounted) context.pushReplacement(XRoutes.checkEmail, extra: CheckEmailArgs(email: email));
+        .signUpWithMobile(name: _name.text, mobile: _mobile.text, password: _password.text, otp: _otp.text);
+  }
+
+  Future<bool> _sendOtp() async {
+    if (XValidator.validatePhoneNumber(_mobile.text) != null) {
+      _formKey.currentState!.validate();
+      return false;
+    }
+    await ref.read(authControllerProvider).sendOtp(_mobile.text, 'signup');
+    return true;
   }
 
   @override
   Widget build(BuildContext context) {
+    final otp = ref.watch(appConfigProvider).value?.otpOnSignUp ?? false;
     return XAuthLayout(
       children: [
         /// Title and SubTitle
@@ -67,7 +73,21 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                XEmailField(controller: _email),
+                TextFormField(
+                  key: const ValueKey('signup_name'),
+                  controller: _name,
+                  textCapitalization: TextCapitalization.words,
+                  textInputAction: TextInputAction.next,
+                  autofillHints: const [AutofillHints.name],
+                  validator: (v) => XValidator.validateMinLength('Your name', v, 2),
+                  decoration: const InputDecoration(prefixIcon: Icon(Iconsax.user), labelText: 'Your name'),
+                ),
+                const SizedBox(height: XSizes.spaceBtwInputFields),
+                XMobileField(controller: _mobile, fieldKey: const ValueKey('signup_mobile')),
+                if (otp) ...[
+                  const SizedBox(height: XSizes.spaceBtwInputFields),
+                  XOtpField(controller: _otp, onSend: _sendOtp),
+                ],
                 const SizedBox(height: XSizes.spaceBtwInputFields),
                 XPasswordField(
                   key: const ValueKey('signup_password'),
@@ -85,25 +105,11 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                   label: 'Confirm password',
                   newPassword: true,
                   validator: (v) => XValidator.validateConfirmPassword(v, _password.text),
-                ),
-                const SizedBox(height: XSizes.spaceBtwInputFields),
-                TextFormField(
-                  key: const ValueKey('signup_mobile'),
-                  controller: _mobile,
-                  validator: XValidator.validatePhoneNumber,
-                  keyboardType: TextInputType.phone,
-                  autofillHints: const [AutofillHints.telephoneNumberNational],
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(10)],
-                  onFieldSubmitted: (_) => xRun(_signUp, errorTitle: 'Could not create your ID'),
-                  decoration: const InputDecoration(
-                    prefixIcon: Icon(Iconsax.mobile),
-                    prefixText: '+91 ',
-                    labelText: XTexts.xMobileNumber,
-                  ),
+                  onSubmitted: (_) => xRun(_signUp, errorTitle: 'Could not create your ID'),
                 ),
                 const SizedBox(height: XSizes.spaceBtwSections),
                 XAsyncButton(
-                  key: const ValueKey('email_sign_up'),
+                  key: const ValueKey('mobile_sign_up'),
                   label: XTexts.signUpButton,
                   icon: Iconsax.user_add,
                   errorTitle: 'Could not create your ID',
@@ -113,12 +119,6 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
             ),
           ),
         ),
-
-        /// Google (only when Administration shows it; hidden while the settings load or cannot be loaded)
-        if (ref.watch(appConfigProvider).value?.showGoogleSignIn ?? false) ...[
-          const XOrDivider(),
-          const XGoogleButton(),
-        ],
         const SizedBox(height: XSizes.spaceBtwItems),
 
         /// Link to Sign in

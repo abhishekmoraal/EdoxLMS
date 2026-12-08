@@ -1,7 +1,8 @@
 // attendance_scan: a student scans the library's attendance QR in the EDOX student app (a separate project). The
-// EDOX app's server calls this function with the shared API key and the student's verified email.
+// EDOX app's server calls this function with the shared API key and the student's verified email or mobile number.
 //
-// Body: { qr_code, email, latitude, longitude, accuracy_m, is_mocked, device_id, device_info, timestamp, nonce }
+// Body: { qr_code, email | mobile, latitude, longitude, accuracy_m, is_mocked, device_id, device_info, timestamp,
+//         nonce }   (mobile wins when both are sent; the answer also has the member's `mobile`)
 // Checks here: API key, request time (+/- 2 minutes), mock location, accuracy (worse than 100 m: retry), and the
 // distance from the library's GPS point (Haversine, on the server). The database then checks the QR signature,
 // replay (nonce), membership, "Plan expired", the member's registered phone and repeated scans, and toggles
@@ -19,6 +20,14 @@ const safeEqual = (a: string, b: string) => {
   let diff = 0;
   for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return diff === 0;
+};
+
+/// 10-digit Indian mobile number, or null.
+const normaliseMobile = (raw: unknown): string | null => {
+  let d = String(raw ?? '').replace(/\D/g, '');
+  if (d.length === 12 && d.startsWith('91')) d = d.slice(2);
+  if (d.length === 11 && d.startsWith('0')) d = d.slice(1);
+  return /^[6-9]\d{9}$/.test(d) ? d : null;
 };
 
 /** Metres between two points (Haversine). */
@@ -48,6 +57,8 @@ Deno.serve(async (req) => {
   }
   const code = String(b.qr_code ?? '');
   const email = String(b.email ?? '').trim().toLowerCase();
+  const hasMobile = b.mobile != null && b.mobile !== '';
+  const mobile = hasMobile ? normaliseMobile(b.mobile) : null;
   const lat = Number(b.latitude);
   const lng = Number(b.longitude);
   const accuracy = Number(b.accuracy_m);
@@ -55,7 +66,8 @@ Deno.serve(async (req) => {
   const nonce = String(b.nonce ?? '');
   const timestamp = Number(b.timestamp);
 
-  if (!code || !email.includes('@') || !deviceId || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+  const member = hasMobile ? mobile !== null : email.includes('@');
+  if (!code || !member || !deviceId || !Number.isFinite(lat) || !Number.isFinite(lng)) {
     return refuse('BAD_REQUEST', 'Invalid request.');
   }
   if (!Number.isFinite(timestamp) || Math.abs(Date.now() - timestamp) > MAX_AGE_MS) {
@@ -85,6 +97,7 @@ Deno.serve(async (req) => {
     p_accuracy: accuracy,
     p_distance: Math.round(distance * 10) / 10,
     p_nonce: nonce,
+    p_mobile: mobile,
   });
   if (error) {
     const match = /^([A-Z_]+): (.*)$/.exec(error.message);

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax/iconsax.dart';
 
@@ -19,7 +20,7 @@ import '../../../authentication/controllers/auth_controller.dart';
 import '../../../authentication/models/user_roles.dart';
 import '../../models/admin_control_models.dart';
 
-/// -- Google accounts (emails) that can sign in to the Administration app. Add one, or remove one (not yourself, and
+/// -- Mobile numbers that can sign in to the Administration app. Add one, or remove one (not yourself, and
 /// never the last admin; the database checks both).
 class AdminTeamScreen extends ConsumerWidget {
   const AdminTeamScreen({super.key});
@@ -66,17 +67,17 @@ class AdminTeamScreen extends ConsumerWidget {
                                 style: textTheme.titleLarge,
                                 overflow: TextOverflow.ellipsis,
                               ),
-                              Text(admin.email, style: textTheme.labelMedium, overflow: TextOverflow.ellipsis),
+                              Text(admin.login, style: textTheme.labelMedium, overflow: TextOverflow.ellipsis),
                               Text(
                                 'Added ${XHelperFunctions.getFormattedDate(XHelperFunctions.toIndiaTime(admin.createdAt))}',
                                 style: textTheme.labelSmall,
                               ),
                               const SizedBox(height: XSizes.xs),
                               XPermissionChips(
-                                key: ValueKey('permissions_${admin.email}'),
+                                key: ValueKey('permissions_${admin.id}'),
                                 permissions: admin.permissions,
                                 onChanged: (p) => xRun(() async {
-                                  await ref.read(administrationRepositoryProvider).setAdminPermissions(admin.email, p);
+                                  await ref.read(administrationRepositoryProvider).setAdminPermissions(admin.id, p);
                                   ref.invalidate(adminTeamProvider);
                                   ref.invalidate(myRolesProvider);
                                   ref.invalidate(adminAuditLogProvider);
@@ -108,11 +109,11 @@ class AdminTeamScreen extends ConsumerWidget {
     final ok = await XDialogs.confirm(
       context,
       title: 'Remove ${admin.name ?? 'this admin'}?',
-      message: '${admin.email} will no longer be able to open the Administration app.',
+      message: '${admin.login} will no longer be able to open the Administration app.',
       confirmLabel: 'Remove',
     );
     if (!ok) return;
-    await ref.read(administrationRepositoryProvider).removeAdmin(admin.email);
+    await ref.read(administrationRepositoryProvider).removeAdmin(admin.id);
     ref.invalidate(adminTeamProvider);
     ref.invalidate(adminAuditLogProvider);
     XLoaders.successSnackBar(title: 'Admin removed');
@@ -128,13 +129,13 @@ class _AddAdminForm extends ConsumerStatefulWidget {
 
 class _AddAdminFormState extends ConsumerState<_AddAdminForm> {
   final _formKey = GlobalKey<FormState>();
-  final _email = TextEditingController();
+  final _mobile = TextEditingController();
   final _name = TextEditingController();
   AdminPermissions _permissions = const AdminPermissions(libraries: true, payments: true, announcements: true);
 
   @override
   void dispose() {
-    _email.dispose();
+    _mobile.dispose();
     _name.dispose();
     super.dispose();
   }
@@ -153,14 +154,20 @@ class _AddAdminFormState extends ConsumerState<_AddAdminForm> {
           ),
           const SizedBox(height: XSizes.spaceBtwInputFields),
           TextFormField(
-            controller: _email,
-            keyboardType: TextInputType.emailAddress,
-            validator: XValidator.validateEmail,
-            decoration: const InputDecoration(prefixIcon: Icon(Iconsax.sms), labelText: 'Gmail / Google account'),
+            key: const ValueKey('admin_mobile'),
+            controller: _mobile,
+            keyboardType: TextInputType.phone,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(10)],
+            validator: XValidator.validatePhoneNumber,
+            decoration: const InputDecoration(
+              prefixIcon: Icon(Iconsax.mobile),
+              prefixText: '+91 ',
+              labelText: 'Mobile number',
+            ),
           ),
           const SizedBox(height: XSizes.sm),
           Text(
-            'They sign in to the Administration app with Google, using this email.',
+            'They sign in to the Administration app with this mobile number and their own password.',
             style: Theme.of(context).textTheme.labelMedium,
           ),
           const SizedBox(height: XSizes.spaceBtwSections),
@@ -180,7 +187,7 @@ class _AddAdminFormState extends ConsumerState<_AddAdminForm> {
                 context,
                 title: 'Add to Administration?',
                 message:
-                    '${_name.text.trim()} (${_email.text.trim().toLowerCase()}) can sign in to Administration with: '
+                    '${_name.text.trim()} (+91 ${_mobile.text.trim()}) can sign in to Administration with: '
                     '${given.isEmpty ? 'view only' : given.join(', ')}.',
                 confirmLabel: 'Add',
                 destructive: false,
@@ -188,7 +195,7 @@ class _AddAdminFormState extends ConsumerState<_AddAdminForm> {
               if (!ok) return;
               await ref
                   .read(administrationRepositoryProvider)
-                  .addAdmin(_email.text, _name.text.trim(), permissions: _permissions);
+                  .addAdmin(_mobile.text, _name.text.trim(), permissions: _permissions);
               ref.invalidate(adminTeamProvider);
               ref.invalidate(adminAuditLogProvider);
               XLoaders.successSnackBar(title: 'Admin added');
